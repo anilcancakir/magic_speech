@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+  <!-- The permission alone would hide the app on Google Play from every device
+       without a microphone. -->
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+  <!-- Without it Android 11 and later hide the recogniser from the app. -->
+  <queries>
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
+  </queries>
+</manifest>
