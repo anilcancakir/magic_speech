@@ -14,8 +14,11 @@ class FakeSpeechPlatform {
 
   final TestDefaultBinaryMessenger _messenger;
 
-  /// Every call that reached the platform, in order.
+  /// Every call that reached the platform, in order, [resets] left out.
   final List<MethodCall> calls = <MethodCall>[];
+
+  /// How often a Dart side introduced itself, which closes an open listen.
+  int resets = 0;
 
   bool supported = true;
   bool permitted = true;
@@ -39,7 +42,7 @@ class FakeSpeechPlatform {
   int get lastId => listens.last['id']! as int;
 
   Future<Object?> _answer(MethodCall call) async {
-    calls.add(call);
+    call.method == 'reset' ? resets++ : calls.add(call);
     await gates[call.method]?.future;
     if (call.method == broken) throw PlatformException(code: 'error');
 

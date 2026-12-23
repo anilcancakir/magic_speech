@@ -33,6 +33,7 @@ void main() {
       expect(await Speech.prepare(), SpeechPermission.granted);
 
       await listen();
+      expect(phone.listens.single['listenFor'], 60000);
       expect(phone.listens.single['pauseFor'], 4000);
 
       await Speech.stop();

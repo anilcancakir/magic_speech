@@ -22,7 +22,7 @@ final class Listen {
     (category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions)
 
   private var task: SFSpeechRecognitionTask?
-  private var transcript = Transcript()
+  private var transcript: Transcript
   private var observers: [NSObjectProtocol] = []
   private var isMicrophoneOpen = false
 
@@ -37,6 +37,11 @@ final class Listen {
     self.id = id
     self.recognizer = recognizer
     sessionBefore = (session.category, session.mode, session.categoryOptions)
+    if #available(iOS 18.0, *) {
+      transcript = Transcript(marksPhrases: true)
+    } else {
+      transcript = Transcript(marksPhrases: false)
+    }
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = true
     request.taskHint = .dictation
@@ -58,7 +63,8 @@ final class Listen {
     return recognizer
   }
 
-  func start() throws {
+  /// Opens the microphone for at most `longest`, whoever is left to close it.
+  func start(for longest: DispatchTimeInterval) throws {
     task = recognizer.recognitionTask(with: request) { [weak self] result, error in
       self?.heard(result, error)
     }
@@ -72,6 +78,7 @@ final class Listen {
     }
 
     observe()
+    DispatchQueue.main.asyncAfter(deadline: .now() + longest) { [weak self] in self?.stop() }
   }
 
   /// Closes the microphone; the final words or an error still follow.
@@ -85,7 +92,7 @@ final class Listen {
   }
 
   private func openMicrophone() throws {
-    try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+    try session.setCategory(.record, mode: .measurement, options: [])
     try session.setActive(true, options: .notifyOthersOnDeactivation)
     guard session.isInputAvailable else { throw MicrophoneError.noInput }
 
@@ -102,7 +109,7 @@ final class Listen {
     try engine.start()
   }
 
-  /// Gives the microphone back and leaves the audio session as it was.
+  /// Gives the microphone back and puts the audio session's category back.
   private func closeMicrophone() {
     guard isMicrophoneOpen else { return }
 
@@ -113,16 +120,23 @@ final class Listen {
     input?.removeTap(onBus: 0)
     request.endAudio()
 
-    // Both fail while the app plays a sound of its own. The session is in use
-    // then, and is the app's to change.
+    // This stops a sound the app itself plays. Before iOS 26 it throws then,
+    // but the session is deactivated all the same, so there is nothing to do.
     try? session.setActive(false, options: .notifyOthersOnDeactivation)
+
+    // The listen is over either way, and it was the app's own category.
     try? session.setCategory(
       sessionBefore.category, mode: sessionBefore.mode, options: sessionBefore.options)
+
+    // The notification below holds the engine while it is posted, on a queue
+    // that the engine waits for when it is deallocated. Outliving the post
+    // keeps the last reference, and so the deallocation, on the main queue.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [engine] in _ = engine }
   }
 
   private func heard(_ result: SFSpeechRecognitionResult?, _ error: Error?) {
     if let result = result {
-      transcript.add(result)
+      add(result)
       onWords?(transcript.words, result.isFinal)
     }
 
@@ -130,6 +144,23 @@ final class Listen {
 
     let heardNothing = error.domain == "kAFAssistantErrorDomain" && error.code == 1110
     onEnd?(heardNothing ? nil : "unavailable")
+  }
+
+  private func add(_ result: SFSpeechRecognitionResult) {
+    var closesPhrase = result.isFinal
+    if #available(iOS 14.5, *), result.speechRecognitionMetadata != nil { closesPhrase = true }
+
+    // Partial results often carry only zeros for the time.
+    var time: ClosedRange<TimeInterval>?
+    let segments = result.bestTranscription.segments
+    if let first = segments.first, let last = segments.last,
+      last.timestamp + last.duration > first.timestamp
+    {
+      time = first.timestamp...(last.timestamp + last.duration)
+    }
+
+    transcript.add(
+      result.bestTranscription.formattedString, at: time, closesPhrase: closesPhrase)
   }
 
   // MARK: - What takes the microphone away
@@ -158,39 +189,19 @@ final class Listen {
     _ name: Notification.Name, from object: Any, endsWhen isLost: @escaping (Notification) -> Bool
   ) {
     observers.append(
-      NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) {
+      // No queue: with one, the poster waits for the block, and the engine's
+      // own queue would wait for the main one while that closes the engine.
+      // Nor may the block take a strong self, which would let this listen, and
+      // its engine, go on the poster's queue.
+      NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) {
         [weak self] notification in
-        if isLost(notification) { self?.onEnd?(nil) }
+        DispatchQueue.main.async {
+          if isLost(notification) { self?.onEnd?(nil) }
+        }
       })
   }
 }
 
 private enum MicrophoneError: Error {
   case noInput
-}
-
-/// Everything heard in one listen.
-///
-/// On newer iOS versions a pause makes the recogniser drop the phrase before it
-/// and start over. The result that closes a phrase carries metadata, so the
-/// result after it belongs to a new one.
-private struct Transcript {
-  private var earlier: [String] = []
-  private var phrase = ""
-  private var isPhraseClosed = false
-
-  var words: String { (earlier + [phrase]).filter { !$0.isEmpty }.joined(separator: " ") }
-
-  mutating func add(_ result: SFSpeechRecognitionResult) {
-    var closesPhrase = false
-    if #available(iOS 14.5, *) { closesPhrase = result.speechRecognitionMetadata != nil }
-
-    // The final result may be empty when the last phrase was closed before it.
-    let text = result.bestTranscription.formattedString
-    guard !text.isEmpty else { return }
-
-    if isPhraseClosed && !closesPhrase { earlier.append(phrase) }
-    phrase = text
-    isPhraseClosed = closesPhrase
-  }
 }

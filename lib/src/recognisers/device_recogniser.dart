@@ -28,7 +28,12 @@ class DeviceRecogniser implements SpeechRecogniser {
   /// The listen the app is in. Only its callbacks are ever called.
   _Listen? _current;
 
-  int _lastId = 0;
+  /// Starts at the time, so that no id repeats one from before a hot restart.
+  int _lastId = DateTime.now().microsecondsSinceEpoch;
+
+  /// The first message to the phone, which closes a listen that a Dart side
+  /// from before a hot restart left open. Everything else waits for it.
+  late final Future<void> _introduced = _phone.invokeMethod<void>('reset');
 
   Future<SpeechPermission>? _preparing;
 
@@ -37,12 +42,18 @@ class DeviceRecogniser implements SpeechRecogniser {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
+  Future<T?> _call<T>(String method, [Object? arguments]) async {
+    await _introduced;
+
+    return _phone.invokeMethod<T>(method, arguments);
+  }
+
   @override
   Future<bool> isSupported(String localeId) async {
     if (!_isPhone) return false;
 
     try {
-      return await _phone.invokeMethod<bool>('isSupported', localeId) ?? false;
+      return await _call<bool>('isSupported', localeId) ?? false;
     } on PlatformException {
       // Nothing vouches for the device then.
       return false;
@@ -53,7 +64,7 @@ class DeviceRecogniser implements SpeechRecogniser {
 
   @override
   Future<bool> hasPermission() async =>
-      _isPhone && (await _phone.invokeMethod<bool>('hasPermission') ?? false);
+      _isPhone && (await _call<bool>('hasPermission') ?? false);
 
   @override
   Future<SpeechPermission> prepare() async {
@@ -64,7 +75,7 @@ class DeviceRecogniser implements SpeechRecogniser {
   }
 
   Future<SpeechPermission> _prepare() async {
-    final String? answer = await _phone.invokeMethod<String>('prepare');
+    final String? answer = await _call<String>('prepare');
 
     return SpeechPermission.values.byName(answer!);
   }
@@ -84,6 +95,7 @@ class DeviceRecogniser implements SpeechRecogniser {
       onWords: onWords,
       onFailure: onFailure,
       onDone: onDone,
+      listenFor: listenFor,
       pauseFor: pauseFor,
     );
 
@@ -134,12 +146,15 @@ class DeviceRecogniser implements SpeechRecogniser {
         },
       );
 
-      // 4. From here on the native half knows the listen.
+      // 4. From here on the native half knows the listen. It closes the
+      //    microphone after listenFor on its own as well, in case no Dart side
+      //    is left to do it.
       _phone.setMethodCallHandler(_heardFromPhone);
       listen.reachedPhone = true;
-      await _phone.invokeMethod<void>('listen', <String, Object>{
+      await _call<void>('listen', <String, Object>{
         'id': listen.id,
         'localeId': localeId,
+        'listenFor': listen.listenFor.inMilliseconds,
         'pauseFor': listen.pauseFor.inMilliseconds,
       });
 
@@ -212,6 +227,7 @@ class DeviceRecogniser implements SpeechRecogniser {
   void _heardWords(_Listen listen, String words, bool isFinal) {
     if (words.isNotEmpty) listen.words = words;
     if (isFinal) return _finish(listen);
+    if (words.isEmpty) return;
 
     if (!listen.isClosing) _awaitWords(listen);
     listen.onWords(listen.words, false);
@@ -245,7 +261,7 @@ class DeviceRecogniser implements SpeechRecogniser {
     listen.lastWords = Timer(_lastWordsWithin, () => _abandon(listen));
 
     try {
-      await _phone.invokeMethod<void>('stop', listen.id);
+      await _call<void>('stop', listen.id);
     } on PlatformException {
       if (!_isCurrent(listen)) return;
 
@@ -266,7 +282,7 @@ class DeviceRecogniser implements SpeechRecogniser {
   /// Takes the microphone away from [listen], if it ever got it.
   Future<void> _closeMicrophone(_Listen listen) async {
     if (listen.reachedPhone) {
-      await _phone.invokeMethod<void>('cancel', listen.id);
+      await _call<void>('cancel', listen.id);
     }
   }
 
@@ -300,6 +316,7 @@ class _Listen {
     required this.onWords,
     required this.onFailure,
     required this.onDone,
+    required this.listenFor,
     required this.pauseFor,
   });
 
@@ -307,6 +324,7 @@ class _Listen {
   final SpeechWordsListener onWords;
   final void Function(SpeechFailure failure) onFailure;
   final void Function() onDone;
+  final Duration listenFor;
   final Duration pauseFor;
 
   /// Everything heard so far.

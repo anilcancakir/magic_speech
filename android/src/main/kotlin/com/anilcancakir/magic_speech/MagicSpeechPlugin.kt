@@ -54,13 +54,18 @@ class MagicSpeechPlugin :
         result: MethodChannel.Result,
     ) {
         when (call.method) {
+            "reset" -> {
+                close()
+                result.success(null)
+            }
             "isSupported" -> isSupported(tagOf(call.arguments()!!), result)
             "hasPermission" -> result.success(hasPermission())
             "prepare" -> prepare(result)
             "listen" -> {
                 listen(
-                    call.argument<Int>("id")!!,
+                    call.argument<Long>("id")!!,
                     tagOf(call.argument("localeId")!!),
+                    call.argument<Number>("listenFor")!!.toLong(),
                     call.argument<Number>("pauseFor")!!.toInt(),
                 )
                 result.success(null)
@@ -95,8 +100,9 @@ class MagicSpeechPlugin :
     }
 
     private fun listen(
-        id: Int,
+        id: Long,
         languageTag: String,
+        listenFor: Long,
         pauseFor: Int,
     ) {
         close()
@@ -116,7 +122,7 @@ class MagicSpeechPlugin :
             )
         current = listen
         try {
-            listen.start(languageTag, pauseFor)
+            listen.start(languageTag, listenFor, pauseFor)
         } catch (error: RuntimeException) {
             close()
             throw error
@@ -125,7 +131,7 @@ class MagicSpeechPlugin :
 
     /** Passes on what the listen [id] says, unless it is no longer the current one. */
     private fun report(
-        id: Int,
+        id: Long,
         method: String,
         arguments: Map<String, Any?>,
         isLast: Boolean,
@@ -174,7 +180,14 @@ class MagicSpeechPlugin :
     ): Boolean {
         if (requestCode != PERMISSION_REQUEST) return false
 
-        answer(if (hasPermission()) "granted" else "denied")
+        // No answer at all is a prompt that was cancelled, not a refusal.
+        answer(
+            when {
+                grantResults.isEmpty() -> "unavailable"
+                hasPermission() -> "granted"
+                else -> "denied"
+            },
+        )
         return true
     }
 

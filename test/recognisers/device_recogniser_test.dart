@@ -122,6 +122,33 @@ void main() {
     });
   });
 
+  // A hot restart replaces the Dart side while the native one, and a microphone
+  // it opened, live on.
+  group('a new Dart side', () {
+    test('closes what the old one left open before anything else', () async {
+      phone.gates['reset'] = Completer<void>();
+      final Future<bool> supported = recogniser.isSupported('en_US');
+      await pumpEventQueue();
+      expect(phone.resets, 1);
+      expect(phone.calls, isEmpty);
+
+      phone.gates['reset']!.complete();
+      expect(await supported, isTrue);
+      await recogniser.hasPermission();
+      expect(phone.resets, 1);
+    });
+
+    testListen('never repeats an id of the old one', (_) async {
+      await listen();
+      final int old = phone.lastId;
+      await recogniser.cancel();
+      recogniser = DeviceRecogniser();
+      await listen();
+
+      expect(phone.lastId, greaterThan(old));
+    });
+  });
+
   group('isSupported', () {
     for (final TargetPlatform platform in <TargetPlatform>[
       TargetPlatform.android,
@@ -191,8 +218,22 @@ void main() {
       expect(phone.listens.single, <String, Object?>{
         'id': phone.lastId,
         'localeId': 'tr_TR',
+        'listenFor': 60000,
         'pauseFor': 4000,
       });
+    });
+
+    testListen('takes an empty partial result for silence', (
+      WidgetTester tester,
+    ) async {
+      await listen();
+      await phone.words('hello');
+      await tester.pump(const Duration(seconds: 3));
+      await phone.words('');
+      expect(heard, <String>['first hello']);
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.calls.last.method, 'stop');
     });
 
     testListen('refuses an unsupported locale and asks no permission', (

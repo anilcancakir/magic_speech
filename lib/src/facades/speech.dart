@@ -30,12 +30,12 @@ abstract final class Speech {
   /// Whether the phone recognises speech in [localeId] (`tr_TR`, `en_US`) on
   /// the device itself. Asks for no permission.
   ///
-  /// iOS answers for the locale, and so does Android 13 and later, from the
-  /// languages that are installed. Android 12, or a recogniser that does not
-  /// list its languages, answers for the phone as a whole: a missing language is
-  /// then only found out by [listen], which fails with
-  /// [SpeechFailure.unavailable]. Always false on the web and on every platform
-  /// but Android and iOS.
+  /// iOS answers for the language and does not compare the region. Android 13
+  /// and later answers for the languages and regions that are installed.
+  /// Android 12, or a recogniser that does not list its languages, answers for
+  /// the phone as a whole: a missing language is then only found out by
+  /// [listen], which fails with [SpeechFailure.unavailable]. Always false on the
+  /// web and on every platform but Android and iOS.
   static Future<bool> isSupported(String localeId) =>
       _recogniser.isSupported(localeId);
 
@@ -62,6 +62,9 @@ abstract final class Speech {
   /// so do a phone call and a changed microphone on iOS. The words so far are
   /// then the final ones; without any the listen fails with
   /// [SpeechFailure.nothingHeard].
+  ///
+  /// On iOS other apps' audio pauses while the microphone is open, and a sound
+  /// the app itself plays is stopped and does not resume.
   ///
   /// - [onWords] gets everything heard so far each time, final or not.
   /// - [onDone] runs when the microphone closed. No [onWords] before it means

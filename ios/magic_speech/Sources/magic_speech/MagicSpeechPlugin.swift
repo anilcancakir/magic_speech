@@ -33,6 +33,9 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
+    case "reset":
+      close()
+      result(nil)
     case "isSupported":
       result(Listen.recognizer(for: call.arguments as! String) != nil)
     case "hasPermission":
@@ -43,7 +46,11 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
       prepare(result)
     case "listen":
       let arguments = call.arguments as! [String: Any]
-      listen(id: arguments["id"] as! Int, localeId: arguments["localeId"] as! String, result)
+      listen(
+        id: arguments["id"] as! Int,
+        localeId: arguments["localeId"] as! String,
+        milliseconds: arguments["listenFor"] as! Int,
+        result)
     case "stop":
       if current?.id == call.arguments as? Int { current?.stop() }
       result(nil)
@@ -57,12 +64,13 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
 
   /// Asks for speech recognition, then for the microphone. iOS shows a prompt
   /// for the one the person has not answered yet, and repeats the answer to the
-  /// other.
+  /// other. Speech recognition that a restriction on the phone rules out is
+  /// nothing the person refused, or could allow in the app's settings.
   private func prepare(_ result: @escaping FlutterResult) {
     SFSpeechRecognizer.requestAuthorization { status in
       DispatchQueue.main.async {
         guard status == .authorized else {
-          result("denied")
+          result(status == .restricted ? "unavailable" : "denied")
           return
         }
 
@@ -73,7 +81,9 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  private func listen(id: Int, localeId: String, _ result: @escaping FlutterResult) {
+  private func listen(
+    id: Int, localeId: String, milliseconds: Int, _ result: @escaping FlutterResult
+  ) {
     close()
 
     guard let listen = Listen(id: id, localeId: localeId) else {
@@ -90,7 +100,7 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     }
 
     do {
-      try listen.start()
+      try listen.start(for: .milliseconds(milliseconds))
     } catch {
       result(refusal(error.localizedDescription))
       return
