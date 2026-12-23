@@ -1,0 +1,117 @@
+import '../recognisers/device_recogniser.dart';
+import '../recognisers/speech_recogniser.dart';
+import '../speech_failure.dart';
+import '../speech_permission.dart';
+import 'fake_speech.dart';
+
+/// Turns speech into text on the phone itself, for dictation into a text field.
+///
+/// The audio never leaves the device: where the phone cannot recognise the
+/// locale on its own, [isSupported] is false and [listen] refuses. There is no
+/// network fallback.
+///
+/// ```dart
+/// if (await Speech.isSupported('en_US')) {
+///   await Speech.listen(
+///     localeId: 'en_US',
+///     onWords: (words, isFinal) => field.text = words,
+///     onFailure: (failure) => print(failure.name),
+///     onDone: () => print('closed'),
+///   );
+/// }
+/// ```
+abstract final class Speech {
+  static final SpeechRecogniser _device = DeviceRecogniser();
+
+  static FakeSpeech? _fake;
+
+  static SpeechRecogniser get _recogniser => _fake ?? _device;
+
+  /// Whether the phone recognises speech in [localeId] (`tr_TR`, `en_US`) on
+  /// the device itself. Asks for no permission.
+  ///
+  /// iOS answers for the locale. Android (12 and later) answers for the phone
+  /// as a whole, so a language that is not installed there is only found out by
+  /// [listen], which then fails with [SpeechFailure.unavailable]. Always false
+  /// on the web and on every platform but Android and iOS.
+  static Future<bool> isSupported(String localeId) =>
+      _recogniser.isSupported(localeId);
+
+  /// Whether the microphone and speech recognition are already allowed, so
+  /// [prepare] would ask nothing. Asks nothing itself.
+  static Future<bool> hasPermission() => _recogniser.hasPermission();
+
+  /// Asks for the microphone, and on iOS for speech recognition too, unless the
+  /// person has already answered. Android asks once more after a refusal.
+  ///
+  /// On iOS the app must carry `NSMicrophoneUsageDescription` and
+  /// `NSSpeechRecognitionUsageDescription` in its `Info.plist`, or the system
+  /// ends the app here.
+  static Future<SpeechPermission> prepare() => _recogniser.prepare();
+
+  /// Opens the microphone and recognises [localeId] on the device only.
+  ///
+  /// The listen ends exactly once, with [onDone] or with [onFailure], unless
+  /// [cancel] or another [listen] ends it first: then no callback follows. A
+  /// second [listen] replaces the running one, and waits for a stopped one to
+  /// finish. Calls [prepare] itself, so it asks for a permission the app has
+  /// not asked for.
+  ///
+  /// - [onWords] gets everything heard so far each time, final or not.
+  /// - [onDone] runs when the microphone closed. No [onWords] before it means
+  ///   that nothing was heard.
+  /// - [listenFor] is the longest the microphone stays open, and [pauseFor] how
+  ///   long a silence closes it, the silence before the first word included.
+  ///   The phone may close it sooner than either.
+  static Future<void> listen({
+    required String localeId,
+    required SpeechWordsListener onWords,
+    required void Function(SpeechFailure failure) onFailure,
+    required void Function() onDone,
+    Duration listenFor = const Duration(seconds: 60),
+    Duration pauseFor = const Duration(seconds: 4),
+  }) => _recogniser.listen(
+    localeId: localeId,
+    onWords: onWords,
+    onFailure: onFailure,
+    onDone: onDone,
+    listenFor: listenFor,
+    pauseFor: pauseFor,
+  );
+
+  /// Closes the microphone. The final words and then `onDone` still arrive,
+  /// within two and a half seconds.
+  static Future<void> stop() => _recogniser.stop();
+
+  /// Closes the microphone and throws away what was heard: no callback of the
+  /// listen follows.
+  static Future<void> cancel() => _recogniser.cancel();
+
+  /// Replaces the phone in a test and returns the [FakeSpeech] to drive and to
+  /// assert on, until [unfake].
+  ///
+  /// [supported] is what [isSupported] answers and [permission] what [prepare]
+  /// does. [granted] is what [hasPermission] answers before [prepare]; left
+  /// out, it follows [permission].
+  ///
+  /// ```dart
+  /// final speech = Speech.fake();
+  ///
+  /// await tester.tap(find.byKey(const Key('dictate')));
+  /// speech.hear('hello', isFinal: true);
+  ///
+  /// speech.assertListened('en_US');
+  /// ```
+  static FakeSpeech fake({
+    bool supported = true,
+    SpeechPermission permission = SpeechPermission.granted,
+    bool? granted,
+  }) => _fake = FakeSpeech(
+    supported: supported,
+    permission: permission,
+    granted: granted,
+  );
+
+  /// Puts the phone back after [fake].
+  static void unfake() => _fake = null;
+}

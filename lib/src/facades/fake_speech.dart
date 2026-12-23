@@ -1,0 +1,200 @@
+import '../recognisers/speech_recogniser.dart';
+import '../speech_failure.dart';
+import '../speech_permission.dart';
+
+/// The phone `Speech.fake` installs: a test says what it answers, plays the
+/// words of a listen by hand, and asserts on what the app asked for.
+///
+/// It keeps the rules of the real one: a listen ends once, a second listen ends
+/// the first quietly, and nothing follows a cancel.
+class FakeSpeech implements SpeechRecogniser {
+  FakeSpeech({
+    this.supported = true,
+    this.permission = SpeechPermission.granted,
+    bool? granted,
+  }) : _granted = granted ?? permission == SpeechPermission.granted;
+
+  /// What `Speech.isSupported` answers. A listen fails with
+  /// [SpeechFailure.unavailable] while it is false.
+  bool supported;
+
+  /// What `Speech.prepare` answers. A listen fails accordingly while it is not
+  /// [SpeechPermission.granted].
+  SpeechPermission permission;
+
+  bool _granted;
+
+  final List<String> _listenedLocales = <String>[];
+
+  int _prepareCount = 0;
+  int _stopCount = 0;
+  int _cancelCount = 0;
+
+  _FakeListen? _listen;
+
+  /// The locale of every listen, oldest first, refused ones included.
+  List<String> get listenedLocales =>
+      List<String>.unmodifiable(_listenedLocales);
+
+  /// How often the app called `Speech.prepare` itself.
+  int get prepareCount => _prepareCount;
+
+  /// How often the app called `Speech.stop`.
+  int get stopCount => _stopCount;
+
+  /// How often the app called `Speech.cancel`.
+  int get cancelCount => _cancelCount;
+
+  /// Whether a listen is running, one that was stopped and still waits for its
+  /// last words included.
+  bool get isListening => _listen != null;
+
+  // ---------------------------------------------------------------------------
+  // The phone
+  // ---------------------------------------------------------------------------
+
+  @override
+  Future<bool> isSupported(String localeId) async => supported;
+
+  @override
+  Future<bool> hasPermission() async => _granted;
+
+  @override
+  Future<SpeechPermission> prepare() async {
+    _prepareCount++;
+
+    return _ask();
+  }
+
+  @override
+  Future<void> listen({
+    required String localeId,
+    required SpeechWordsListener onWords,
+    required void Function(SpeechFailure failure) onFailure,
+    required void Function() onDone,
+    required Duration listenFor,
+    required Duration pauseFor,
+  }) async {
+    _listenedLocales.add(localeId);
+    _listen = null;
+
+    if (!supported) return onFailure(SpeechFailure.unavailable);
+
+    switch (_ask()) {
+      case SpeechPermission.granted:
+        _listen = _FakeListen(onWords, onFailure, onDone);
+      case SpeechPermission.denied:
+        onFailure(SpeechFailure.permissionDenied);
+      case SpeechPermission.unavailable:
+        onFailure(SpeechFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<void> stop() async => _stopCount++;
+
+  @override
+  Future<void> cancel() async {
+    _cancelCount++;
+    _listen = null;
+  }
+
+  SpeechPermission _ask() {
+    _granted = permission == SpeechPermission.granted;
+
+    return permission;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Playing a listen
+  // ---------------------------------------------------------------------------
+
+  /// Plays [words] as everything heard so far. Final words end the listen, so
+  /// `onDone` follows them.
+  ///
+  /// Throws a [StateError] when no listen is running.
+  void hear(String words, {bool isFinal = false}) {
+    final _FakeListen listen = _running('hear');
+    listen.onWords(words, isFinal);
+
+    // The app may have cancelled from its callback.
+    if (isFinal && identical(_listen, listen)) finish();
+  }
+
+  /// Ends the listen with [failure].
+  ///
+  /// Throws a [StateError] when no listen is running.
+  void fail(SpeechFailure failure) {
+    final _FakeListen listen = _running('fail');
+    _listen = null;
+    listen.onFailure(failure);
+  }
+
+  /// Ends the listen with no final words.
+  ///
+  /// Throws a [StateError] when no listen is running.
+  void finish() {
+    final _FakeListen listen = _running('finish');
+    _listen = null;
+    listen.onDone();
+  }
+
+  _FakeListen _running(String action) {
+    return _listen ??
+        (throw StateError(
+          'FakeSpeech.$action needs a running listen, but Speech.listen was '
+          'not called or the listen has ended.',
+        ));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Assertions
+  // ---------------------------------------------------------------------------
+
+  /// Assert that the app called `Speech.prepare`.
+  void assertPrepared() => _assertCalled('prepare', _prepareCount);
+
+  /// Assert that the app listened in [localeId] at least once.
+  void assertListened(String localeId) {
+    if (_listenedLocales.contains(localeId)) return;
+
+    throw AssertionError(
+      _listenedLocales.isEmpty
+          ? 'Expected a listen in "$localeId", but there was none.'
+          : 'Expected a listen in "$localeId", but the locales were: '
+                '${_listenedLocales.join(', ')}.',
+    );
+  }
+
+  /// Assert that the app never called `Speech.listen`.
+  void assertNothingListened() {
+    if (_listenedLocales.isEmpty) return;
+
+    throw AssertionError(
+      'Expected no listen, but the locales were: '
+      '${_listenedLocales.join(', ')}.',
+    );
+  }
+
+  /// Assert that the app called `Speech.stop`.
+  void assertStopped() => _assertCalled('stop', _stopCount);
+
+  /// Assert that the app called `Speech.cancel`.
+  void assertCancelled() => _assertCalled('cancel', _cancelCount);
+
+  void _assertCalled(String method, int count) {
+    if (count > 0) return;
+
+    throw AssertionError(
+      'Expected Speech.$method to have been called, but it was not.',
+    );
+  }
+}
+
+class _FakeListen {
+  const _FakeListen(this.onWords, this.onFailure, this.onDone);
+
+  final SpeechWordsListener onWords;
+  final void Function(SpeechFailure failure) onFailure;
+  final void Function() onDone;
+}

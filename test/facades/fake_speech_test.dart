@@ -1,0 +1,179 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magic_speech/magic_speech.dart';
+
+void main() {
+  late List<String> heard;
+
+  Future<void> listen({
+    String name = 'first',
+    String localeId = 'tr_TR',
+    void Function()? onDone,
+  }) {
+    return Speech.listen(
+      localeId: localeId,
+      onWords: (String words, bool isFinal) =>
+          heard.add('$name $words${isFinal ? ' (final)' : ''}'),
+      onFailure: (SpeechFailure failure) => heard.add('$name ${failure.name}'),
+      onDone: onDone ?? () => heard.add('$name done'),
+    );
+  }
+
+  setUp(() => heard = <String>[]);
+
+  tearDown(Speech.unfake);
+
+  test('answers support, permission and prepare as told', () async {
+    final FakeSpeech fake = Speech.fake();
+
+    expect(await Speech.isSupported('tr_TR'), isTrue);
+    expect(await Speech.hasPermission(), isTrue);
+    expect(await Speech.prepare(), SpeechPermission.granted);
+
+    fake.supported = false;
+    expect(await Speech.isSupported('tr_TR'), isFalse);
+  });
+
+  test('a permission not asked yet is granted by prepare', () async {
+    Speech.fake(granted: false);
+
+    expect(await Speech.hasPermission(), isFalse);
+    expect(await Speech.prepare(), SpeechPermission.granted);
+    expect(await Speech.hasPermission(), isTrue);
+  });
+
+  test('a refused permission stays refused and ends a listen', () async {
+    Speech.fake(permission: SpeechPermission.denied);
+
+    expect(await Speech.prepare(), SpeechPermission.denied);
+    expect(await Speech.hasPermission(), isFalse);
+
+    await listen();
+    expect(heard, <String>['first permissionDenied']);
+  });
+
+  test('hear plays words, and the final ones end the listen', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+    expect(fake.isListening, isTrue);
+
+    fake.hear('hello');
+    fake.hear('hello there', isFinal: true);
+
+    expect(heard, <String>[
+      'first hello',
+      'first hello there (final)',
+      'first done',
+    ]);
+    expect(fake.isListening, isFalse);
+  });
+
+  test('fail and finish end the listen', () async {
+    final FakeSpeech fake = Speech.fake();
+
+    await listen();
+    fake.fail(SpeechFailure.nothingHeard);
+    await listen(name: 'second');
+    fake.finish();
+
+    expect(heard, <String>['first nothingHeard', 'second done']);
+    expect(fake.isListening, isFalse);
+  });
+
+  test('stop leaves the listen open for its last words', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+    await Speech.stop();
+    expect(heard, isEmpty);
+
+    fake.hear('hello', isFinal: true);
+
+    expect(heard, <String>['first hello (final)', 'first done']);
+  });
+
+  test('cancel ends the listen without a callback', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+    await Speech.cancel();
+
+    expect(fake.isListening, isFalse);
+    expect(heard, isEmpty);
+    expect(() => fake.hear('late'), throwsStateError);
+    expect(() => fake.fail(SpeechFailure.unavailable), throwsStateError);
+    expect(fake.finish, throwsStateError);
+  });
+
+  test('a second listen ends the first quietly', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+    await listen(name: 'second');
+
+    fake.hear('hello', isFinal: true);
+
+    expect(heard, <String>['second hello (final)', 'second done']);
+  });
+
+  test('an unsupported locale fails with unavailable', () async {
+    final FakeSpeech fake = Speech.fake(supported: false);
+    await listen();
+
+    expect(heard, <String>['first unavailable']);
+    expect(fake.isListening, isFalse);
+  });
+
+  test('a listen may be started from the onDone of another', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen(onDone: () => listen(name: 'second'));
+    fake.hear('one', isFinal: true);
+    expect(fake.isListening, isTrue);
+
+    fake.hear('two', isFinal: true);
+
+    expect(heard, <String>[
+      'first one (final)',
+      'second two (final)',
+      'second done',
+    ]);
+  });
+
+  group('assertions', () {
+    final Matcher fails = throwsA(isA<AssertionError>());
+
+    test('assertPrepared', () async {
+      final FakeSpeech fake = Speech.fake();
+      expect(fake.assertPrepared, fails);
+
+      await Speech.prepare();
+
+      fake.assertPrepared();
+      expect(fake.prepareCount, 1);
+    });
+
+    test('assertListened and assertNothingListened', () async {
+      final FakeSpeech fake = Speech.fake();
+      fake.assertNothingListened();
+      expect(() => fake.assertListened('tr_TR'), fails);
+
+      await listen();
+
+      fake.assertListened('tr_TR');
+      expect(() => fake.assertListened('en_US'), fails);
+      expect(fake.assertNothingListened, fails);
+      expect(fake.listenedLocales, <String>['tr_TR']);
+    });
+
+    test('assertStopped and assertCancelled', () async {
+      final FakeSpeech fake = Speech.fake();
+      expect(fake.assertStopped, fails);
+      expect(fake.assertCancelled, fails);
+
+      await listen();
+      await Speech.stop();
+      fake.assertStopped();
+      expect(fake.stopCount, 1);
+
+      await Speech.cancel();
+      fake.assertCancelled();
+      expect(fake.cancelCount, 1);
+    });
+  });
+}
