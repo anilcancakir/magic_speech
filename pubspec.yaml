@@ -20,21 +20,17 @@ dependencies:
   # Runs install.yaml through `dart run magic:dowel plugin:install`. The runtime
   # barrel never imports it.
   dowel: ^1.0.0
-  # Opens the microphone and reports the words. It is only asked to listen once
-  # this package's own platform check said the phone recognises on the device.
-  speech_to_text: ^7.5.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  speech_to_text_platform_interface: ^2.4.0
 
 flutter:
   plugin:
     platforms:
-      # The on-device check on `magic_speech/on_device`. Every other platform
-      # answers false from Dart and never opens the channel.
+      # The recognisers on the `magic_speech` channel. Every other platform
+      # answers false from Dart and never opens it.
       android:
         package: com.anilcancakir.magic_speech
         pluginClass: MagicSpeechPlugin

@@ -2,37 +2,32 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic_speech/src/recognisers/device_recogniser.dart';
 import 'package:magic_speech/src/speech_failure.dart';
 import 'package:magic_speech/src/speech_permission.dart';
-import 'package:speech_to_text/speech_to_text.dart';
-import 'package:speech_to_text_platform_interface/speech_to_text_platform_interface.dart';
 
 import '../support/fake_speech_platform.dart';
 
-const MethodChannel _onDevice = MethodChannel('magic_speech/on_device');
-
-/// Longer than any listen waits for its last words.
+/// Longer than a closed listen waits for its last words.
 const Duration _afterTheLastWords = Duration(seconds: 3);
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
-  final TestDefaultBinaryMessenger messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final TestWidgetsFlutterBinding binding =
+      TestWidgetsFlutterBinding.ensureInitialized();
 
   late FakeSpeechPlatform phone;
   late DeviceRecogniser recogniser;
-  late List<MethodCall> checks;
   late List<String> heard;
-  late bool onDevice;
 
   Future<void> listen({
     String name = 'first',
     String localeId = 'tr_TR',
     void Function(String words, bool isFinal)? onWords,
     void Function()? onDone,
+    void Function(SpeechFailure failure)? onFailure,
+    Duration listenFor = const Duration(seconds: 60),
   }) {
     return recogniser.listen(
       localeId: localeId,
@@ -40,35 +35,40 @@ void main() {
           onWords ??
           (String words, bool isFinal) =>
               heard.add('$name $words${isFinal ? ' (final)' : ''}'),
-      onFailure: (SpeechFailure failure) => heard.add('$name ${failure.name}'),
+      onFailure:
+          onFailure ??
+          (SpeechFailure failure) => heard.add('$name ${failure.name}'),
       onDone: onDone ?? () => heard.add('$name done'),
-      listenFor: const Duration(seconds: 60),
+      listenFor: listenFor,
       pauseFor: const Duration(seconds: 4),
     );
   }
 
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    phone = FakeSpeechPlatform();
-    SpeechToTextPlatform.instance = phone;
-    recogniser = DeviceRecogniser(SpeechToText.withMethodChannel());
-    checks = <MethodCall>[];
+    phone = FakeSpeechPlatform(binding.defaultBinaryMessenger);
+    recogniser = DeviceRecogniser();
     heard = <String>[];
-    onDevice = true;
-    messenger.setMockMethodCallHandler(_onDevice, (MethodCall call) async {
-      checks.add(call);
-
-      return onDevice;
-    });
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
-    messenger.setMockMethodCallHandler(_onDevice, null);
+    phone.remove();
   });
 
+  /// Sends the message the engine sends, so the binding fills in the states
+  /// between the last one and [state].
+  Future<void> appBecomes(AppLifecycleState state) async {
+    await binding.defaultBinaryMessenger.handlePlatformMessage(
+      SystemChannels.lifecycle.name,
+      SystemChannels.lifecycle.codec.encodeMessage(state.toString()),
+      null,
+    );
+  }
+
   /// Runs [body] in fake time. `testWidgets` checks the platform override
-  /// before `tearDown` runs, so it is put back here.
+  /// before `tearDown` runs, so it is put back here. Whatever [body] did, no
+  /// listen may report twice, so time runs on after it.
   void testListen(
     String description,
     Future<void> Function(WidgetTester) body,
@@ -76,12 +76,51 @@ void main() {
     testWidgets(description, (WidgetTester tester) async {
       try {
         await body(tester);
+        final List<String> atTheEnd = List<String>.of(heard);
+        await recogniser.cancel();
         await tester.pump(const Duration(minutes: 2));
+        expect(heard, atTheEnd);
       } finally {
         debugDefaultTargetPlatformOverride = null;
+        await appBecomes(AppLifecycleState.resumed);
       }
     });
   }
+
+  group('off the phone', () {
+    Future<void> expectUnsupported() async {
+      expect(await recogniser.isSupported('en_US'), isFalse);
+      expect(await recogniser.hasPermission(), isFalse);
+      expect(await recogniser.prepare(), SpeechPermission.unavailable);
+
+      await listen();
+      await recogniser.stop();
+      await recogniser.cancel();
+
+      expect(heard, <String>['first unavailable']);
+      expect(phone.calls, isEmpty);
+    }
+
+    for (final TargetPlatform platform in <TargetPlatform>[
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+      TargetPlatform.fuchsia,
+    ]) {
+      test('${platform.name} is unsupported and opens no channel', () async {
+        debugDefaultTargetPlatformOverride = platform;
+
+        await expectUnsupported();
+      });
+    }
+
+    // A browser on a phone reports the phone as its platform.
+    test('the web is unsupported and opens no channel', () async {
+      recogniser = DeviceRecogniser(isWeb: true);
+
+      await expectUnsupported();
+    });
+  });
 
   group('isSupported', () {
     for (final TargetPlatform platform in <TargetPlatform>[
@@ -93,36 +132,22 @@ void main() {
 
         expect(await recogniser.isSupported('tr_TR'), isTrue);
 
-        onDevice = false;
+        phone.supported = false;
         expect(await recogniser.isSupported('en_US'), isFalse);
 
-        expect(
-          checks.map((MethodCall call) => (call.method, call.arguments)),
-          <(String, Object?)>[
-            ('isAvailable', 'tr_TR'),
-            ('isAvailable', 'en_US'),
-          ],
-        );
-        expect(phone.calls, isEmpty);
-      });
-    }
-
-    for (final TargetPlatform platform in <TargetPlatform>[
-      TargetPlatform.macOS,
-      TargetPlatform.windows,
-      TargetPlatform.linux,
-      TargetPlatform.fuchsia,
-    ]) {
-      test('is false on ${platform.name}, which is never asked', () async {
-        debugDefaultTargetPlatformOverride = platform;
-
-        expect(await recogniser.isSupported('en_US'), isFalse);
-        expect(checks, isEmpty);
+        expect(phone.methods, <String>['isSupported', 'isSupported']);
+        expect(phone.calls.last.arguments, 'en_US');
       });
     }
 
     test('is false where the native half is missing', () async {
-      messenger.setMockMethodCallHandler(_onDevice, null);
+      phone.remove();
+
+      expect(await recogniser.isSupported('en_US'), isFalse);
+    });
+
+    test('is false when the platform cannot tell', () async {
+      phone.broken = 'isSupported';
 
       expect(await recogniser.isSupported('en_US'), isFalse);
     });
@@ -135,109 +160,54 @@ void main() {
 
       phone.permitted = true;
       expect(await recogniser.hasPermission(), isTrue);
-      expect(phone.calls, isNot(contains('initialize')));
+      expect(phone.methods, everyElement('hasPermission'));
     });
 
-    test('prepare answers granted', () async {
-      expect(await recogniser.prepare(), SpeechPermission.granted);
-    });
+    for (final SpeechPermission permission in SpeechPermission.values) {
+      test('prepare passes on ${permission.name}', () async {
+        phone.permission = permission.name;
 
-    test('prepare answers denied after a refusal', () async {
-      phone
-        ..initialises = false
-        ..permitted = false;
-
-      expect(await recogniser.prepare(), SpeechPermission.denied);
-    });
-
-    // Once speech recognition is allowed, iOS initialises without looking at
-    // the microphone permission.
-    test(
-      'prepare answers denied when only the microphone is refused',
-      () async {
-        phone.permitted = false;
-
-        expect(await recogniser.prepare(), SpeechPermission.denied);
-      },
-    );
-
-    test('prepare answers unavailable without a recogniser', () async {
-      phone.initialises = false;
-
-      expect(await recogniser.prepare(), SpeechPermission.unavailable);
-    });
-
-    test(
-      'prepare answers unavailable when Android has no recogniser',
-      () async {
-        phone.initialiseError = 'recognizerNotAvailable';
-
-        expect(await recogniser.prepare(), SpeechPermission.unavailable);
-      },
-    );
-
-    test('prepare lets any other platform error through', () async {
-      phone.initialiseError = 'unknown';
-
-      await expectLater(
-        recogniser.prepare(),
-        throwsA(isA<PlatformException>()),
-      );
-    });
+        expect(await recogniser.prepare(), permission);
+      });
+    }
 
     test('two calls at once ask once', () async {
-      phone.gate = Completer<void>();
+      phone.gates['prepare'] = Completer<void>();
       final Future<SpeechPermission> first = recogniser.prepare();
       final Future<SpeechPermission> second = recogniser.prepare();
-      phone.gate!.complete();
+      phone.gates['prepare']!.complete();
 
       expect(await first, SpeechPermission.granted);
       expect(await second, SpeechPermission.granted);
-      expect(
-        phone.calls.where((String call) => call == 'initialize'),
-        hasLength(1),
-      );
-    });
-
-    test('is refused off the phone, which is not asked', () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-
-      expect(await recogniser.hasPermission(), isFalse);
-      expect(await recogniser.prepare(), SpeechPermission.unavailable);
-      expect(phone.calls, isEmpty);
+      expect(phone.methods, <String>['prepare']);
     });
   });
 
   group('listen', () {
-    testListen('opens the microphone held to the device', (_) async {
+    testListen('checks the locale, then the permission, then opens', (_) async {
       await listen();
 
-      final SpeechListenOptions options = phone.listens.single;
-      expect(options.onDevice, isTrue);
-      expect(options.localeId, 'tr_TR');
-      expect(options.partialResults, isTrue);
-      expect(options.cancelOnError, isTrue);
-      expect(options.listenMode, ListenMode.dictation);
-      expect(options.listenFor, const Duration(seconds: 60));
-      expect(options.pauseFor, const Duration(seconds: 4));
-      expect(checks.single.arguments, 'tr_TR');
+      expect(phone.methods, <String>['isSupported', 'prepare', 'listen']);
+      expect(phone.listens.single, <String, Object?>{
+        'id': phone.lastId,
+        'localeId': 'tr_TR',
+        'pauseFor': 4000,
+      });
     });
 
     testListen('refuses an unsupported locale and asks no permission', (
       _,
     ) async {
-      onDevice = false;
+      phone.supported = false;
 
       await listen();
 
       expect(heard, <String>['first unavailable']);
-      expect(phone.calls, isEmpty);
+      expect(phone.methods, <String>['isSupported']);
     });
 
     testListen('fails with permissionDenied after a refusal', (_) async {
-      phone
-        ..initialises = false
-        ..permitted = false;
+      phone.permission = 'denied';
 
       await listen();
 
@@ -245,115 +215,32 @@ void main() {
       expect(phone.listens, isEmpty);
     });
 
-    testListen('fails with unavailable when the phone cannot be prepared', (
-      _,
-    ) async {
-      phone.initialises = false;
+    testListen('fails with unavailable when nothing can be asked', (_) async {
+      phone.permission = 'unavailable';
 
       await listen();
 
       expect(heard, <String>['first unavailable']);
+      expect(phone.listens, isEmpty);
     });
 
-    testListen('fails with unavailable when the phone refuses to start', (
-      _,
-    ) async {
-      phone.refuses = true;
+    for (final String method in <String>['isSupported', 'prepare', 'listen']) {
+      testListen('turns a platform error in $method into unavailable', (
+        _,
+      ) async {
+        phone.broken = method;
 
-      await listen();
-
-      expect(heard, <String>['first unavailable']);
-    });
-
-    testListen('fails with unavailable when the microphone did not open', (
-      _,
-    ) async {
-      phone.starts = false;
-
-      await listen();
-
-      expect(heard, <String>['first unavailable']);
-    });
-
-    testListen('delivers the words, then ends once', (
-      WidgetTester tester,
-    ) async {
-      await listen();
-      phone
-        ..words('hello')
-        ..words('hello there', isFinal: true)
-        ..close(noResult: false);
-      await tester.pump(_afterTheLastWords);
-
-      expect(heard, <String>[
-        'first hello',
-        'first hello there (final)',
-        'first done',
-      ]);
-    });
-
-    const Map<String, SpeechFailure> codes = <String, SpeechFailure>{
-      'error_no_match': SpeechFailure.nothingHeard,
-      'error_speech_timeout': SpeechFailure.nothingHeard,
-      'error_permission': SpeechFailure.permissionDenied,
-      'error_language_unavailable': SpeechFailure.unavailable,
-      'error_language_not_supported': SpeechFailure.unavailable,
-      'error_busy': SpeechFailure.unavailable,
-      'error_assets_not_installed': SpeechFailure.unavailable,
-      'error_unknown (42)': SpeechFailure.unavailable,
-    };
-    for (final MapEntry<String, SpeechFailure> code in codes.entries) {
-      testListen('maps ${code.key}, reported after the microphone closed, to '
-          '${code.value.name}', (WidgetTester tester) async {
         await listen();
-        phone.error(code.key);
-        await tester.pump(_afterTheLastWords);
 
-        expect(heard, <String>['first ${code.value.name}']);
+        expect(heard, <String>['first unavailable']);
       });
     }
 
-    testListen('ends with onDone when the microphone closes without a reason', (
-      WidgetTester tester,
-    ) async {
+    testListen('delivers the words, then ends once', (_) async {
       await listen();
-      phone.close();
-      expect(heard, isEmpty);
-
-      await tester.pump(_afterTheLastWords);
-
-      expect(heard, <String>['first done']);
-    });
-
-    testListen('may be started from the onDone of another', (
-      WidgetTester tester,
-    ) async {
-      late Future<void> next;
-      await listen(onDone: () => next = listen(name: 'second'));
-      phone.words('one', isFinal: true);
-      await next;
-      phone.words('two', isFinal: true);
-
-      expect(heard, <String>[
-        'first one (final)',
-        'second two (final)',
-        'second done',
-      ]);
-    });
-  });
-
-  group('stop', () {
-    testListen('closes the microphone and the final words still arrive', (
-      WidgetTester tester,
-    ) async {
-      await listen();
-      phone.words('hello');
-      await recogniser.stop();
-      expect(phone.calls.last, 'stop');
-      expect(heard, <String>['first hello']);
-
-      phone.words('hello there', isFinal: true);
-      await tester.pump(_afterTheLastWords);
+      await phone.words('hello');
+      await phone.words('hello there', isFinal: true);
+      await phone.end();
 
       expect(heard, <String>[
         'first hello',
@@ -362,21 +249,10 @@ void main() {
       ]);
     });
 
-    testListen('keeps a word that nothing had been heard of yet', (_) async {
+    testListen('keeps the words when the final result is empty', (_) async {
       await listen();
-      await recogniser.stop();
-      phone.words('yes', isFinal: true);
-
-      expect(heard, <String>['first yes (final)', 'first done']);
-    });
-
-    testListen('makes the last words final when the phone sends no others', (
-      WidgetTester tester,
-    ) async {
-      await listen();
-      phone.words('hello');
-      await recogniser.stop();
-      await tester.pump(_afterTheLastWords);
+      await phone.words('hello');
+      await phone.words('', isFinal: true);
 
       expect(heard, <String>[
         'first hello',
@@ -385,28 +261,291 @@ void main() {
       ]);
     });
 
-    testListen('ends with onDone after silence', (WidgetTester tester) async {
+    testListen('makes partial words final when nothing matched after them', (
+      _,
+    ) async {
       await listen();
+      await phone.words('hello');
+      await phone.end();
+
+      expect(heard, <String>[
+        'first hello',
+        'first hello (final)',
+        'first done',
+      ]);
+    });
+
+    testListen('fails with nothingHeard when it closes without a word', (
+      _,
+    ) async {
+      await listen();
+      await phone.end();
+
+      expect(heard, <String>['first nothingHeard']);
+    });
+
+    for (final SpeechFailure failure in <SpeechFailure>[
+      SpeechFailure.permissionDenied,
+      SpeechFailure.unavailable,
+    ]) {
+      testListen('ends with ${failure.name}, once', (_) async {
+        await listen();
+        await phone.words('hello');
+        await phone.end(failure: failure.name);
+        await phone.end();
+
+        expect(heard, <String>['first hello', 'first ${failure.name}']);
+      });
+    }
+
+    testListen('drops a late report that carries an old id', (_) async {
+      await listen();
+      final int old = phone.lastId;
+      await phone.words('one', isFinal: true);
+      await listen(name: 'second');
+      heard.clear();
+
+      await phone.words('late', id: old);
+      await phone.words('late', id: old, isFinal: true);
+      await phone.end(id: old, failure: 'unavailable');
+      expect(heard, isEmpty);
+
+      await phone.words('two', isFinal: true);
+      expect(heard, <String>['second two (final)', 'second done']);
+    });
+
+    testListen('may be started from the onDone of another', (_) async {
+      late Future<void> next;
+      await listen(onDone: () => next = listen(name: 'second'));
+      await phone.words('one', isFinal: true);
+      await next;
+      await phone.words('two', isFinal: true);
+
+      expect(heard, <String>[
+        'first one (final)',
+        'second two (final)',
+        'second done',
+      ]);
+    });
+
+    // The channel would otherwise send the error to the native half, which has
+    // no use for it, and the app would never see it.
+    testListen('leaves an error of the app to the app', (_) async {
+      final List<Object> errors = <Object>[];
+      await listen(onWords: (_, _) => throw StateError('in the app'));
+
+      await runZonedGuarded(
+        () => phone.words('hello'),
+        (Object error, _) => errors.add(error),
+      );
+
+      expect(errors, <Matcher>[isStateError]);
+    });
+  });
+
+  group('time', () {
+    testListen('a silence closes the microphone and keeps the words', (
+      WidgetTester tester,
+    ) async {
+      await listen();
+      await tester.pump(const Duration(seconds: 3));
+      await phone.words('hello');
+      await tester.pump(const Duration(seconds: 3));
+      expect(phone.methods, isNot(contains('stop')));
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.calls.last.method, 'stop');
+      expect(phone.calls.last.arguments, phone.lastId);
+
+      await phone.words('hello there', isFinal: true);
+      expect(heard, <String>[
+        'first hello',
+        'first hello there (final)',
+        'first done',
+      ]);
+    });
+
+    testListen('a silence from the start ends with nothingHeard', (
+      WidgetTester tester,
+    ) async {
+      await listen();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(_afterTheLastWords);
+
+      expect(phone.methods.sublist(3), <String>['stop', 'cancel']);
+      expect(heard, <String>['first nothingHeard']);
+    });
+
+    testListen('listenFor closes a listen that never pauses', (
+      WidgetTester tester,
+    ) async {
+      await listen(listenFor: const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 3));
+      await phone.words('hello');
+      await tester.pump(const Duration(seconds: 2));
+      expect(phone.calls.last.method, 'stop');
+
+      await phone.end();
+      expect(heard.sublist(1), <String>['first hello (final)', 'first done']);
+    });
+  });
+
+  group('leaving the app', () {
+    testListen('ends the listen with the words so far', (_) async {
+      await listen();
+      await phone.words('hello');
+      await appBecomes(AppLifecycleState.inactive);
+      expect(heard, <String>['first hello']);
+
+      await appBecomes(AppLifecycleState.paused);
+
+      expect(phone.calls.last.method, 'cancel');
+      expect(heard, <String>[
+        'first hello',
+        'first hello (final)',
+        'first done',
+      ]);
+    });
+
+    testListen('while the microphone opens closes it again', (
+      WidgetTester tester,
+    ) async {
+      phone.gates['listen'] = Completer<void>();
+      final Future<void> starting = listen();
+      await tester.pump();
+      expect(phone.calls.last.method, 'listen');
+
+      await appBecomes(AppLifecycleState.paused);
+      phone.gates['listen']!.complete();
+      await starting;
+
+      expect(phone.calls.last.method, 'cancel');
+      expect(heard, <String>['first nothingHeard']);
+    });
+
+    testListen('before the microphone opens leaves it closed', (_) async {
+      await appBecomes(AppLifecycleState.paused);
+
+      await listen();
+
+      expect(phone.listens, isEmpty);
+      expect(heard, <String>['first unavailable']);
+    });
+  });
+
+  group('stop', () {
+    testListen('closes the microphone and the final words still arrive', (
+      _,
+    ) async {
+      await listen();
+      await phone.words('hello');
+      await recogniser.stop();
+      expect(phone.calls.last.method, 'stop');
+      expect(phone.calls.last.arguments, phone.lastId);
+      expect(heard, <String>['first hello']);
+
+      await phone.words('hello there', isFinal: true);
+
+      expect(heard, <String>[
+        'first hello',
+        'first hello there (final)',
+        'first done',
+      ]);
+    });
+
+    testListen('makes the last words final when the phone sends no others', (
+      WidgetTester tester,
+    ) async {
+      await listen();
+      await phone.words('hello');
       await recogniser.stop();
       await tester.pump(_afterTheLastWords);
+
+      expect(phone.calls.last.method, 'cancel');
+      expect(heard, <String>[
+        'first hello',
+        'first hello (final)',
+        'first done',
+      ]);
+    });
+
+    testListen('ends with onDone when nothing was heard', (_) async {
+      await listen();
+      await recogniser.stop();
+      await phone.end();
 
       expect(heard, <String>['first done']);
     });
 
-    testListen('ends a listen that has not opened the microphone yet', (
+    // Android reports ERROR_CLIENT when it is stopped before it is ready.
+    testListen('keeps the words whatever the phone says afterwards', (_) async {
+      await listen();
+      await phone.words('hello');
+      await recogniser.stop();
+      await phone.end(failure: 'unavailable');
+
+      expect(heard.sublist(1), <String>['first hello (final)', 'first done']);
+    });
+
+    testListen('twice stops once', (_) async {
+      await listen();
+      await recogniser.stop();
+      await recogniser.stop();
+      await phone.end();
+
+      expect(
+        phone.methods.where((String method) => method == 'stop'),
+        hasLength(1),
+      );
+      expect(heard, <String>['first done']);
+    });
+
+    testListen('that fails on the platform ends the listen as unavailable', (
+      _,
+    ) async {
+      phone.broken = 'stop';
+      await listen();
+      await recogniser.stop();
+
+      expect(phone.calls.last.method, 'cancel');
+      expect(heard, <String>['first unavailable']);
+    });
+
+    for (final String method in <String>['isSupported', 'prepare']) {
+      testListen('during $method leaves the microphone closed', (
+        WidgetTester tester,
+      ) async {
+        phone.gates[method] = Completer<void>();
+        final Future<void> starting = listen();
+        await tester.pump();
+        expect(phone.calls.last.method, method);
+
+        await recogniser.stop();
+        expect(heard, <String>['first done']);
+
+        phone.gates[method]!.complete();
+        await starting;
+
+        expect(phone.listens, isEmpty);
+        expect(heard, <String>['first done']);
+      });
+    }
+
+    testListen('while the microphone opens closes it again', (
       WidgetTester tester,
     ) async {
-      phone.gate = Completer<void>();
+      phone.gates['listen'] = Completer<void>();
       final Future<void> starting = listen();
       await tester.pump();
-      expect(phone.calls, contains('initialize'));
 
       await recogniser.stop();
-      phone.gate!.complete();
+      phone.gates['listen']!.complete();
       await starting;
+      await phone.words('hello', isFinal: true);
 
+      expect(phone.calls.last.method, 'cancel');
+      expect(phone.calls.last.arguments, phone.lastId);
       expect(heard, <String>['first done']);
-      expect(phone.listens, isEmpty);
     });
 
     testListen('does nothing without a listen', (_) async {
@@ -418,117 +557,96 @@ void main() {
 
   group('cancel', () {
     testListen('lets nothing follow, not even what the phone reports late', (
-      WidgetTester tester,
+      _,
     ) async {
       await listen();
-      phone.words('hello');
+      await phone.words('hello');
       await recogniser.cancel();
-      phone
-        ..words('hello there', isFinal: true)
-        ..error('error_no_match');
-      await tester.pump(_afterTheLastWords);
+      await phone.words('hello there', isFinal: true);
+      await phone.end(failure: 'unavailable');
 
-      expect(phone.calls.last, 'cancel');
+      expect(phone.calls.last.method, 'cancel');
+      expect(phone.calls.last.arguments, phone.lastId);
       expect(heard, <String>['first hello']);
     });
 
-    testListen('drops the last words of a stopped listen', (
-      WidgetTester tester,
-    ) async {
+    testListen('drops the last words of a stopped listen', (_) async {
       await listen();
       await recogniser.stop();
       await recogniser.cancel();
-      phone.words('hello', isFinal: true);
-      await tester.pump(_afterTheLastWords);
+      await phone.words('hello', isFinal: true);
 
+      expect(phone.calls.last.method, 'cancel');
       expect(heard, isEmpty);
     });
 
-    testListen('before the permission is asked asks for none', (_) async {
-      final Future<void> starting = listen();
-      await recogniser.cancel();
-      await starting;
+    for (final String method in <String>['isSupported', 'prepare']) {
+      testListen('during $method leaves the microphone closed', (
+        WidgetTester tester,
+      ) async {
+        phone.gates[method] = Completer<void>();
+        final Future<void> starting = listen();
+        await tester.pump();
+        expect(phone.calls.last.method, method);
 
-      expect(phone.calls, isEmpty);
-      expect(heard, isEmpty);
-    });
+        await recogniser.cancel();
+        phone.gates[method]!.complete();
+        await starting;
 
-    testListen('while the permission is asked opens no microphone', (
-      WidgetTester tester,
-    ) async {
-      phone.gate = Completer<void>();
-      final Future<void> starting = listen();
-      await tester.pump();
-      expect(phone.calls, contains('initialize'));
-
-      await recogniser.cancel();
-      phone.gate!.complete();
-      await starting;
-
-      expect(phone.listens, isEmpty);
-      expect(heard, isEmpty);
-    });
+        expect(phone.calls.last.method, method);
+        expect(heard, isEmpty);
+      });
+    }
 
     testListen('while the microphone opens closes it again', (
       WidgetTester tester,
     ) async {
-      await recogniser.prepare();
-      phone.gate = Completer<void>();
+      phone.gates['listen'] = Completer<void>();
       final Future<void> starting = listen();
       await tester.pump();
-      expect(phone.calls.last, 'listen');
 
       await recogniser.cancel();
-      phone.gate!.complete();
+      phone.gates['listen']!.complete();
       await starting;
-      phone.words('hello', isFinal: true);
+      await phone.words('hello', isFinal: true);
 
-      expect(phone.calls.last, 'cancel');
+      expect(phone.calls.last.method, 'cancel');
       expect(heard, isEmpty);
     });
 
-    testListen('from the final onWords leaves out onDone', (
-      WidgetTester tester,
-    ) async {
+    testListen('from the final onWords leaves out onDone', (_) async {
       await listen(onWords: (_, _) => unawaited(recogniser.cancel()));
-      phone.words('hello', isFinal: true);
-      await tester.pump(_afterTheLastWords);
+      await phone.words('hello', isFinal: true);
 
       expect(heard, isEmpty);
     });
   });
 
   group('a second listen', () {
-    testListen('ends the first quietly, then starts', (
-      WidgetTester tester,
-    ) async {
+    testListen('cancels the first quietly, then starts', (_) async {
       await listen();
-      phone
-        ..words('one')
-        ..calls.clear();
+      final int first = phone.lastId;
+      await phone.words('one');
+      phone.calls.clear();
       await listen(name: 'second', localeId: 'en_US');
-      phone.words('two', isFinal: true);
-      await tester.pump(_afterTheLastWords);
+      await phone.words('late', id: first, isFinal: true);
+      await phone.words('two', isFinal: true);
 
-      expect(phone.calls.first, 'cancel');
-      expect(phone.listens.last.localeId, 'en_US');
+      expect(phone.calls.first.method, 'cancel');
+      expect(phone.calls.first.arguments, first);
+      expect(phone.listens.single['localeId'], 'en_US');
+      expect(phone.lastId, isNot(first));
       expect(heard, <String>['first one', 'second two (final)', 'second done']);
     });
 
-    testListen('waits for a stopped one, whose words never reach it', (
-      WidgetTester tester,
-    ) async {
+    testListen('takes over from a stopped one', (_) async {
       await listen();
+      final int first = phone.lastId;
       await recogniser.stop();
-      final Future<void> second = listen(name: 'second');
-      await tester.pump();
-      expect(phone.listens, hasLength(1));
+      await listen(name: 'second');
+      await phone.words('one', id: first, isFinal: true);
+      await phone.words('two', isFinal: true);
 
-      phone.words('one', isFinal: true);
-      await second;
-      expect(phone.listens, hasLength(2));
-
-      phone.words('two', isFinal: true);
       expect(heard, <String>['second two (final)', 'second done']);
     });
 
@@ -537,10 +655,20 @@ void main() {
       final Future<void> second = listen(name: 'second');
       await first;
       await second;
-      phone.words('two', isFinal: true);
+      await phone.words('two', isFinal: true);
 
       expect(phone.listens, hasLength(1));
       expect(heard, <String>['second two (final)', 'second done']);
+    });
+
+    testListen('fails when the first microphone cannot be closed', (_) async {
+      await listen();
+      phone.broken = 'cancel';
+      await listen(name: 'second');
+      phone.broken = null;
+
+      expect(phone.listens, hasLength(1));
+      expect(heard, <String>['second unavailable']);
     });
   });
 }

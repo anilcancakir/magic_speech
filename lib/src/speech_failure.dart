@@ -1,6 +1,6 @@
 /// Why a listen ended without finishing.
 enum SpeechFailure {
-  /// The microphone was open and the phone recognised no words.
+  /// The microphone closed by itself and the phone had recognised no words.
   nothingHeard,
 
   /// The microphone or the speech recognition permission is refused. iOS never
@@ -9,6 +9,6 @@ enum SpeechFailure {
   permissionDenied,
 
   /// The phone cannot recognise the locale on the device, or its recogniser
-  /// could not run.
+  /// could not run or broke off.
   unavailable,
 }

@@ -2,47 +2,38 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:speech_to_text/speech_recognition_error.dart';
-import 'package:speech_to_text/speech_recognition_result.dart';
-import 'package:speech_to_text/speech_to_text.dart';
+import 'package:flutter/widgets.dart';
 
 import '../speech_failure.dart';
 import '../speech_permission.dart';
 import 'speech_recogniser.dart';
 
-/// The phone's own recogniser, through `speech_to_text` and held to the device.
+/// The phone's own recogniser, through the native half on `magic_speech`.
 ///
-/// On Android `speech_to_text` falls back to a networked recogniser when the
-/// phone has none of its own, `onDevice` or not. So every listen asks the
-/// platform first, on `magic_speech/on_device`, and opens no microphone when
-/// the answer is no.
+/// The native half opens a recogniser that stays on the device, or none, and
+/// reports what it hears. The rules of a listen live here: when a silence ends
+/// it, which words are the final ones, and that it ends once. Every listen has
+/// an id that each call and each report repeats, so a late report about an
+/// ended listen never reaches the next one.
 class DeviceRecogniser implements SpeechRecogniser {
-  DeviceRecogniser([SpeechToText? speech]) : _speech = speech ?? SpeechToText();
+  DeviceRecogniser({@visibleForTesting this._isWeb = kIsWeb});
 
-  static const MethodChannel _onDevice = MethodChannel(
-    'magic_speech/on_device',
-  );
+  static const MethodChannel _phone = MethodChannel('magic_speech');
 
-  /// How long a closed microphone may still bring the last words or the reason
-  /// it closed.
-  ///
-  /// Longer than the two seconds after which `speech_to_text` turns the last
-  /// words it reported into the final ones, so that those arrive first.
+  /// How long a closed microphone may still bring the last words.
   static const Duration _lastWordsWithin = Duration(milliseconds: 2500);
 
-  final SpeechToText _speech;
+  final bool _isWeb;
 
   /// The listen the app is in. Only its callbacks are ever called.
   _Listen? _current;
 
-  /// The listen whose microphone `speech_to_text` reports on. It outlives
-  /// [_current] while the last words of a stopped listen are awaited.
-  _Listen? _microphone;
+  int _lastId = 0;
 
   Future<SpeechPermission>? _preparing;
 
   bool get _isPhone =>
-      !kIsWeb &&
+      !_isWeb &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
@@ -51,16 +42,18 @@ class DeviceRecogniser implements SpeechRecogniser {
     if (!_isPhone) return false;
 
     try {
-      return await _onDevice.invokeMethod<bool>('isAvailable', localeId) ??
-          false;
+      return await _phone.invokeMethod<bool>('isSupported', localeId) ?? false;
+    } on PlatformException {
+      // Nothing vouches for the device then.
+      return false;
     } on MissingPluginException {
-      // Without the native half nothing vouches for the device.
       return false;
     }
   }
 
   @override
-  Future<bool> hasPermission() async => _isPhone && await _speech.hasPermission;
+  Future<bool> hasPermission() async =>
+      _isPhone && (await _phone.invokeMethod<bool>('hasPermission') ?? false);
 
   @override
   Future<SpeechPermission> prepare() async {
@@ -71,29 +64,9 @@ class DeviceRecogniser implements SpeechRecogniser {
   }
 
   Future<SpeechPermission> _prepare() async {
-    final bool ready;
-    try {
-      // Without this option Android asks for nearby devices next to the
-      // microphone in an app that declares BLUETOOTH_CONNECT.
-      ready = await _speech.initialize(
-        options: <SpeechConfigOption>[SpeechToText.androidNoBluetooth],
-      );
-    } on PlatformException catch (error) {
-      if (error.code != 'recognizerNotAvailable') rethrow;
+    final String? answer = await _phone.invokeMethod<String>('prepare');
 
-      return SpeechPermission.unavailable;
-    }
-
-    // Set here because initialize ignores its listeners when it ran before.
-    _speech
-      ..errorListener = _heardError
-      ..statusListener = _heardStatus;
-
-    // iOS initialises once speech recognition is allowed, whatever the
-    // microphone permission says.
-    if (!await _speech.hasPermission) return SpeechPermission.denied;
-
-    return ready ? SpeechPermission.granted : SpeechPermission.unavailable;
+    return SpeechPermission.values.byName(answer!);
   }
 
   @override
@@ -105,180 +78,264 @@ class DeviceRecogniser implements SpeechRecogniser {
     required Duration listenFor,
     required Duration pauseFor,
   }) async {
-    final _Listen listen = _Listen(onWords, onFailure, onDone);
+    final _Listen? previous = _current?..close();
+    final _Listen listen = _current = _Listen(
+      id: ++_lastId,
+      onWords: onWords,
+      onFailure: onFailure,
+      onDone: onDone,
+      pauseFor: pauseFor,
+    );
 
-    // 1. Take over from a running listen, whose callbacks stop here.
-    final Future<void> closed = _closeMicrophone();
-    _current = listen;
-    await closed;
+    final SpeechFailure? refusal = await _open(listen, localeId, previous);
+    if (!_isCurrent(listen)) return;
+    if (refusal != null) return _end(listen, refusal);
 
-    // 2. Nothing is recorded unless the device itself can recognise it.
-    if (!await isSupported(localeId)) {
-      _fail(listen, SpeechFailure.unavailable);
+    listen
+      ..isOpen = true
+      ..longest = Timer(listenFor, () => _closeAndAwaitLastWords(listen));
+    _awaitWords(listen);
+  }
 
-      return;
-    }
-    if (!identical(_current, listen)) return;
-
-    switch (await prepare()) {
-      case SpeechPermission.granted:
-        break;
-      case SpeechPermission.denied:
-        _fail(listen, SpeechFailure.permissionDenied);
-
-        return;
-      case SpeechPermission.unavailable:
-        _fail(listen, SpeechFailure.unavailable);
-
-        return;
-    }
-
-    // 3. A stopped listen may still be writing down its last words, and the
-    //    phone recognises one listen at a time.
-    await _microphone?.closed;
-    if (!identical(_current, listen)) return;
-
-    // 4. Open the microphone.
+  /// Opens the microphone for [listen] once [previous] let go of it, and
+  /// answers why it stayed closed, if it did. Stops halfway when the app left
+  /// [listen] in the meantime.
+  Future<SpeechFailure?> _open(
+    _Listen listen,
+    String localeId,
+    _Listen? previous,
+  ) async {
     try {
-      await _speech.listen(
-        onResult: (SpeechRecognitionResult result) =>
-            _heard(listen, result.recognizedWords, result.finalResult),
-        listenOptions: SpeechListenOptions(
-          localeId: localeId,
-          onDevice: true,
-          partialResults: true,
-          cancelOnError: true,
-          listenMode: ListenMode.dictation,
-          listenFor: listenFor,
-          pauseFor: pauseFor,
-        ),
+      // 1. The phone recognises one listen at a time.
+      if (previous != null) await _closeMicrophone(previous);
+      if (!_isCurrent(listen)) return null;
+
+      // 2. Nothing is asked or recorded unless the device itself can do it.
+      if (!await isSupported(localeId)) return SpeechFailure.unavailable;
+      if (!_isCurrent(listen)) return null;
+
+      switch (await prepare()) {
+        case SpeechPermission.granted:
+          break;
+        case SpeechPermission.denied:
+          return SpeechFailure.permissionDenied;
+        case SpeechPermission.unavailable:
+          return SpeechFailure.unavailable;
+      }
+      if (!_isCurrent(listen)) return null;
+
+      // 3. No microphone opens, or stays open, behind another app.
+      if (_isAway(WidgetsBinding.instance.lifecycleState)) {
+        return SpeechFailure.unavailable;
+      }
+      listen.lifecycle = AppLifecycleListener(
+        onStateChange: (AppLifecycleState state) {
+          if (_isAway(state)) _abandon(listen);
+        },
       );
-    } on ListenFailedException {
-      _fail(listen, SpeechFailure.unavailable);
 
-      return;
+      // 4. From here on the native half knows the listen.
+      _phone.setMethodCallHandler(_heardFromPhone);
+      listen.reachedPhone = true;
+      await _phone.invokeMethod<void>('listen', <String, Object>{
+        'id': listen.id,
+        'localeId': localeId,
+        'pauseFor': listen.pauseFor.inMilliseconds,
+      });
+
+      return null;
+    } on PlatformException {
+      return SpeechFailure.unavailable;
+    } on MissingPluginException {
+      return SpeechFailure.unavailable;
     }
-
-    if (!identical(_current, listen)) return;
-
-    // A recogniser that did not start reports nothing afterwards.
-    if (!_speech.isListening) {
-      _fail(listen, SpeechFailure.unavailable);
-
-      return;
-    }
-
-    _microphone = listen;
   }
 
   @override
   Future<void> stop() async {
     final _Listen? listen = _current;
-    if (listen == null) return;
+    if (listen == null || listen.isClosing) return;
+
+    listen.isStopped = true;
 
     // Nothing was heard before the microphone opened, so nothing follows.
-    if (!identical(_microphone, listen)) {
-      _end(listen, listen.onDone);
-      await _speech.cancel();
+    if (!listen.isOpen) return _abandon(listen);
 
-      return;
-    }
-
-    if (listen.isClosing) return;
-
-    _awaitLastWords(listen);
-    await _speech.stop();
+    await _closeAndAwaitLastWords(listen);
   }
 
   @override
-  Future<void> cancel() {
+  Future<void> cancel() async {
+    final _Listen? listen = _current?..close();
     _current = null;
-
-    return _closeMicrophone();
+    if (listen != null) await _closeMicrophone(listen);
   }
 
-  /// Drops what the microphone hears. A stopped listen has closed it already
-  /// and is left to finish, since the phone does not take a cancel then.
-  Future<void> _closeMicrophone() async {
-    final _Listen? listen = _microphone;
-    if (listen != null && listen.isClosing) return;
+  bool _isCurrent(_Listen listen) => identical(_current, listen);
 
-    _microphone = null;
-    await _speech.cancel();
-  }
+  /// Whether [state] is one in which the person no longer sees the app. A
+  /// permission prompt or an incoming notification only makes it inactive.
+  static bool _isAway(AppLifecycleState? state) => switch (state) {
+    AppLifecycleState.hidden ||
+    AppLifecycleState.paused ||
+    AppLifecycleState.detached => true,
+    AppLifecycleState.resumed || AppLifecycleState.inactive || null => false,
+  };
 
-  void _heard(_Listen listen, String words, bool isFinal) {
-    if (!identical(_microphone, listen)) return;
+  // ---------------------------------------------------------------------------
+  // What the phone reports
+  // ---------------------------------------------------------------------------
 
-    if (identical(_current, listen)) listen.onWords(words, isFinal);
-    if (isFinal) _end(listen, listen.onDone);
-  }
+  Future<void> _heardFromPhone(MethodCall call) async {
+    final Map<Object?, Object?> report =
+        call.arguments as Map<Object?, Object?>;
 
-  void _heardError(SpeechRecognitionError error) {
-    final _Listen? listen = _microphone;
-    if (listen == null) return;
+    // Outside this handler, which would hand an error thrown by the app's own
+    // callback to the native half instead of to the app.
+    scheduleMicrotask(() {
+      final _Listen? listen = _current;
+      if (listen == null || report['id'] != listen.id) return;
 
-    _fail(listen, switch (error.errorMsg) {
-      'error_no_match' || 'error_speech_timeout' => SpeechFailure.nothingHeard,
-      'error_permission' => SpeechFailure.permissionDenied,
-      _ => SpeechFailure.unavailable,
+      switch (call.method) {
+        case 'words':
+          _heardWords(
+            listen,
+            report['words']! as String,
+            report['isFinal']! as bool,
+          );
+        case 'end':
+          _heardEnd(listen, report['failure'] as String?);
+      }
     });
   }
 
-  /// Both platforms say that the microphone closed before they say why, so a
-  /// closed microphone does not end the listen yet.
-  void _heardStatus(String status) {
-    final _Listen? listen = _microphone;
-    if (listen == null || listen.isClosing) return;
+  void _heardWords(_Listen listen, String words, bool isFinal) {
+    if (words.isNotEmpty) listen.words = words;
+    if (isFinal) return _finish(listen);
 
-    if (status == SpeechToText.notListeningStatus ||
-        status == SpeechToText.doneStatus) {
-      _awaitLastWords(listen);
-    }
+    if (!listen.isClosing) _awaitWords(listen);
+    listen.onWords(listen.words, false);
   }
 
-  void _awaitLastWords(_Listen listen) {
-    listen.lastWords = Timer(
-      _lastWordsWithin,
-      () => _end(listen, listen.onDone),
+  /// The microphone closed. A [failure] after the app or a silence closed it
+  /// takes nothing away from the words that came before.
+  void _heardEnd(_Listen listen, String? failure) {
+    if (failure == null || listen.isClosing) return _finish(listen);
+
+    _end(listen, SpeechFailure.values.byName(failure));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ending a listen
+  // ---------------------------------------------------------------------------
+
+  /// Ends [listen] unless words come within its pause.
+  void _awaitWords(_Listen listen) {
+    listen.pause?.cancel();
+    listen.pause = Timer(
+      listen.pauseFor,
+      () => _closeAndAwaitLastWords(listen),
     );
   }
 
-  void _fail(_Listen listen, SpeechFailure failure) =>
-      _end(listen, () => listen.onFailure(failure));
-
-  /// Ends [listen] and calls [report], unless the app already left it.
-  void _end(_Listen listen, void Function() report) {
+  /// Closes the microphone, and ends [listen] with the final words, or without
+  /// them when they take too long.
+  Future<void> _closeAndAwaitLastWords(_Listen listen) async {
     listen.close();
-    if (identical(_microphone, listen)) _microphone = null;
-    if (!identical(_current, listen)) return;
+    listen.lastWords = Timer(_lastWordsWithin, () => _abandon(listen));
 
-    // Cleared first, so that [report] can start the next listen.
+    try {
+      await _phone.invokeMethod<void>('stop', listen.id);
+    } on PlatformException {
+      if (!_isCurrent(listen)) return;
+
+      final Future<void> closed = _closeMicrophone(listen);
+      _end(listen, SpeechFailure.unavailable);
+      await closed;
+    }
+  }
+
+  /// Ends [listen] at once with the words so far.
+  Future<void> _abandon(_Listen listen) async {
+    // Asked first, so that a listen the callback starts finds it closed.
+    final Future<void> closed = _closeMicrophone(listen);
+    _finish(listen);
+    await closed;
+  }
+
+  /// Takes the microphone away from [listen], if it ever got it.
+  Future<void> _closeMicrophone(_Listen listen) async {
+    if (listen.reachedPhone) {
+      await _phone.invokeMethod<void>('cancel', listen.id);
+    }
+  }
+
+  /// Ends [listen] with the words so far as the final ones.
+  void _finish(_Listen listen) {
+    listen.close();
+    if (listen.words.isEmpty) {
+      return _end(listen, listen.isStopped ? null : SpeechFailure.nothingHeard);
+    }
+
+    listen.onWords(listen.words, true);
+    _end(listen, null);
+  }
+
+  void _end(_Listen listen, SpeechFailure? failure) {
+    listen.close();
+
+    // The app may have left it from its last onWords.
+    if (!_isCurrent(listen)) return;
+
+    // Cleared first, so that the callback can start the next listen.
     _current = null;
-    report();
+    failure == null ? listen.onDone() : listen.onFailure(failure);
   }
 }
 
 /// One call of [DeviceRecogniser.listen].
 class _Listen {
-  _Listen(this.onWords, this.onFailure, this.onDone);
+  _Listen({
+    required this.id,
+    required this.onWords,
+    required this.onFailure,
+    required this.onDone,
+    required this.pauseFor,
+  });
 
+  final int id;
   final SpeechWordsListener onWords;
   final void Function(SpeechFailure failure) onFailure;
   final void Function() onDone;
+  final Duration pauseFor;
 
-  final Completer<void> _closed = Completer<void>();
+  /// Everything heard so far.
+  String words = '';
 
-  /// Runs from the moment the microphone closes until the listen ends.
+  /// Whether the native half was asked to open the microphone.
+  bool reachedPhone = false;
+
+  /// Whether the microphone opened.
+  bool isOpen = false;
+
+  /// Whether nothing but the last words is awaited.
+  bool isClosing = false;
+
+  /// Whether the app asked for the end, so that silence is no failure.
+  bool isStopped = false;
+
+  Timer? longest;
+  Timer? pause;
   Timer? lastWords;
+  AppLifecycleListener? lifecycle;
 
-  bool get isClosing => lastWords != null;
-
-  /// Completes once the phone has nothing more to report.
-  Future<void> get closed => _closed.future;
-
+  /// Stops everything that could close the microphone once more.
   void close() {
+    isClosing = true;
+    longest?.cancel();
+    pause?.cancel();
     lastWords?.cancel();
-    if (!_closed.isCompleted) _closed.complete();
+    lifecycle?.dispose();
+    lifecycle = null;
   }
 }

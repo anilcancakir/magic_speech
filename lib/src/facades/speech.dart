@@ -30,10 +30,12 @@ abstract final class Speech {
   /// Whether the phone recognises speech in [localeId] (`tr_TR`, `en_US`) on
   /// the device itself. Asks for no permission.
   ///
-  /// iOS answers for the locale. Android (12 and later) answers for the phone
-  /// as a whole, so a language that is not installed there is only found out by
-  /// [listen], which then fails with [SpeechFailure.unavailable]. Always false
-  /// on the web and on every platform but Android and iOS.
+  /// iOS answers for the locale, and so does Android 13 and later, from the
+  /// languages that are installed. Android 12, or a recogniser that does not
+  /// list its languages, answers for the phone as a whole: a missing language is
+  /// then only found out by [listen], which fails with
+  /// [SpeechFailure.unavailable]. Always false on the web and on every platform
+  /// but Android and iOS.
   static Future<bool> isSupported(String localeId) =>
       _recogniser.isSupported(localeId);
 
@@ -53,13 +55,17 @@ abstract final class Speech {
   ///
   /// The listen ends exactly once, with [onDone] or with [onFailure], unless
   /// [cancel] or another [listen] ends it first: then no callback follows. A
-  /// second [listen] replaces the running one, and waits for a stopped one to
-  /// finish. Calls [prepare] itself, so it asks for a permission the app has
-  /// not asked for.
+  /// second [listen] cancels the first, a stopped one included. Calls [prepare]
+  /// itself, so it asks for a permission the app has not asked for.
+  ///
+  /// A silence, [listenFor] and leaving the app close the microphone too, and
+  /// so do a phone call and a changed microphone on iOS. The words so far are
+  /// then the final ones; without any the listen fails with
+  /// [SpeechFailure.nothingHeard].
   ///
   /// - [onWords] gets everything heard so far each time, final or not.
   /// - [onDone] runs when the microphone closed. No [onWords] before it means
-  ///   that nothing was heard.
+  ///   that [stop] was called before anything was heard.
   /// - [listenFor] is the longest the microphone stays open, and [pauseFor] how
   ///   long a silence closes it, the silence before the first word included.
   ///   The phone may close it sooner than either.

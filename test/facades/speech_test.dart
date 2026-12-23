@@ -1,8 +1,6 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magic_speech/magic_speech.dart';
-import 'package:speech_to_text_platform_interface/speech_to_text_platform_interface.dart';
 
 import '../support/fake_speech_platform.dart';
 
@@ -10,14 +8,10 @@ void main() {
   testWidgets('the facade reaches the phone, with the default durations', (
     WidgetTester tester,
   ) async {
-    const MethodChannel onDevice = MethodChannel('magic_speech/on_device');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      onDevice,
-      (_) async => true,
-    );
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    final FakeSpeechPlatform phone = FakeSpeechPlatform();
-    SpeechToTextPlatform.instance = phone;
+    final FakeSpeechPlatform phone = FakeSpeechPlatform(
+      tester.binding.defaultBinaryMessenger,
+    );
     final List<String> heard = <String>[];
 
     Future<void> listen() {
@@ -39,25 +33,31 @@ void main() {
       expect(await Speech.prepare(), SpeechPermission.granted);
 
       await listen();
-      expect(phone.listens.single.listenFor, const Duration(seconds: 60));
-      expect(phone.listens.single.pauseFor, const Duration(seconds: 4));
+      expect(phone.listens.single['pauseFor'], 4000);
 
       await Speech.stop();
-      phone.words('hello', isFinal: true);
+      await phone.words('hello', isFinal: true);
       expect(heard, <String>['hello', 'done']);
 
       await listen();
       await Speech.cancel();
-      phone.words('late', isFinal: true);
+      await phone.words('late', isFinal: true);
       expect(heard, <String>['hello', 'done']);
 
-      await tester.pump(const Duration(minutes: 2));
+      // Words keep the pause away, so only the default listenFor can close it.
+      await listen();
+      for (int second = 0; second < 59; second++) {
+        await phone.words('$second');
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(phone.calls.last.method, 'listen');
+      await phone.words('last');
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.calls.last.method, 'stop');
+      await Speech.cancel();
     } finally {
       debugDefaultTargetPlatformOverride = null;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        onDevice,
-        null,
-      );
+      phone.remove();
     }
   });
 }

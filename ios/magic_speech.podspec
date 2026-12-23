@@ -1,9 +1,9 @@
 Pod::Spec.new do |s|
   s.name             = 'magic_speech'
   s.version          = '1.0.0'
-  s.summary          = 'On-device speech to text for Flutter: the check that iOS recognises a locale itself.'
+  s.summary          = 'On-device speech to text for Flutter: the iOS recogniser, held to the device.'
   s.description      = <<-DESC
-Answers the magic_speech/on_device channel, so a listen starts only where the audio stays on the device.
+Opens the microphone with SFSpeechRecognizer only for a locale iOS recognises on the device itself.
                        DESC
   s.homepage         = 'https://anilcancakir.com/magic/speech'
   s.license          = { :file => '../LICENSE' }

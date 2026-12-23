@@ -1,5 +1,5 @@
 group = "com.anilcancakir.magic_speech"
-version = "1.0-SNAPSHOT"
+version = "1.0.0"
 
 buildscript {
     val kotlinVersion = "2.2.0"
