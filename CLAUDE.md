@@ -15,8 +15,9 @@ The invariant every change keeps: the audio never leaves the device, and where t
 | `dart format .` | Format all code |
 | `flutter pub publish --dry-run` | Pre-publish check |
 | `python3 tool/check-docs.py` | Docs structure, links, fragments and ToC anchors; run it after any `doc/` change |
+| `swiftc ios/magic_speech/Sources/magic_speech/Transcript.swift test/ios/main.swift -o /tmp/transcript && /tmp/transcript` | Test how iOS results become one transcript; needs no phone |
 
-The native halves have no test here: build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`) after a change under `android/` or `ios/`.
+The rest of the native halves has no test: after a change under `android/` or `ios/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`), as `ci.yml` does.
 
 ## Architecture
 
@@ -33,7 +34,7 @@ lib/
     └── cli/                     # MagicSpeechDowelProvider (no commands; plugin:install needs it)
 
 android/                         # MagicSpeechPlugin.kt (channel, permission), Listen.kt (one microphone), InstalledLanguages.kt, and the manifest entries Gradle merges into the app
-ios/                             # MagicSpeechPlugin.swift (channel, permission), Listen.swift (one microphone), podspec, Package.swift
+ios/                             # MagicSpeechPlugin.swift (channel, permission), Listen.swift (one microphone), Transcript.swift (phrases into words, plain values), podspec, Package.swift
 install.yaml                     # Post-install message only
 example/                         # One dictation button; `flutter create` adds the platform folders
 doc/                             # User docs, published by the docs site: getting-started/, basics/, guides/
@@ -47,9 +48,10 @@ One `MethodChannel`, `magic_speech`. The native halves only open and close a mic
 
 | Direction | Method | Arguments | Answer |
 |-----------|--------|-----------|--------|
+| Dart to native | `reset` | none | null; the first call of a Dart side, closes a listen left open by one before a hot restart |
 | Dart to native | `isSupported` | `localeId` | `bool` |
 | Dart to native | `hasPermission`, `prepare` | none | `bool`; the name of a `SpeechPermission` |
-| Dart to native | `listen` | `{id, localeId, pauseFor}` (milliseconds) | null once the microphone is open, a platform error when it is not |
+| Dart to native | `listen` | `{id, localeId, listenFor, pauseFor}` (milliseconds; `id` needs 64 bits) | null once the microphone is open, a platform error when it is not. The native half closes the microphone after `listenFor` by itself |
 | Dart to native | `stop`, `cancel` | `id` | null, also for an id that is not the current one |
 | Native to Dart | `words` | `{id, words, isFinal}` | none; final words are the last report of the id |
 | Native to Dart | `end` | `{id, failure}` | none; `failure` is null for a microphone that closed (silence, no match, a call), else the name of a `SpeechFailure` |
@@ -84,7 +86,8 @@ Every feature, fix, or refactor goes through red-green-refactor: write a failing
 | Calling `SpeechRecognizer.createSpeechRecognizer` on Android | It may be a network recogniser. Only `createOnDeviceSpeechRecognizer`, API 31 and later |
 | Checking one `SFSpeechRecognizer` and listening with another | The answer belongs to the instance. `Listen.recognizer(for:)` makes the one that is checked and used |
 | Trusting that `SFSpeechRecognizer(locale:)` speaks that locale | iOS falls back to the keyboard's language. Compare `locale.languageCode` |
-| Taking an iOS result as everything heard | Newer iOS versions start over after a pause. `Transcript` keeps the phrases a result with metadata closed |
+| Taking an iOS result as everything heard | iOS may start over after a pause. `Transcript` keeps the phrases before it: told by the metadata and the times of a result, and by its text before iOS 18 |
+| Observing an audio notification with `queue: .main`, or taking a strong `self` in its block | The poster waits for the main queue while that deallocates the engine, which waits for the poster: a deadlock. No queue, and only `DispatchQueue.main.async` in the block. `closeMicrophone` keeps the engine for a second for the same reason |
 | Ending a listen on every iOS route change | Opening the microphone changes the route itself. Only a device that came or went ends it |
 | Installing the tap with an empty format | `installTap` raises an Objective-C exception, which Swift cannot catch. Check the sample rate and the channels first |
 | Reading an Android error after `stop` as a failure | A recogniser stopped before it was ready reports `ERROR_CLIENT`. Once a listen is closing, any end keeps the words |
@@ -104,6 +107,7 @@ The first publish (1.0.0) is a manual `flutter pub publish`, since tag-triggered
 ## CI
 
 - `ci.yml`: push/PR → `flutter pub get` → `flutter analyze --no-fatal-infos` → `dart format --set-exit-if-changed` → `flutter test --coverage` → codecov upload
+- `ci.yml`, `Build android` and `Build ios`: an app made by `flutter create` that depends on the package by path, built in debug; the iOS job runs the transcript test first
 - `changelog.yml`: a PR that changes `lib/`, `android/`, `ios/` or `install.yaml` must also change `CHANGELOG.md`; Dependabot, `release:` PRs and the `skip-changelog` label are exempt
 - `docs-link-check.yml`: every PR runs `python3 tool/check-docs.py` and an offline lychee pass; Mondays an external-link pass
 - `publish.yml`: tag on master → version stamps (tag, pubspec, podspec, build.gradle.kts, skill) → analyze, format, test, dry-run, pana 160/160, changelog section → OIDC publish → GitHub Release → registry sync

@@ -42,3 +42,49 @@ jobs:
         with:
           files: coverage/lcov.info
           fail_ci_if_error: false
+
+  # The Dart tests run against a fake phone, so only a real build notices Kotlin
+  # or Swift that does not compile.
+  native:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+            build: flutter build apk --debug
+          - platform: ios
+            os: macos-latest
+            build: flutter build ios --debug --no-codesign
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the iOS transcript
+        if: matrix.platform == 'ios'
+        run: |
+          swiftc ios/magic_speech/Sources/magic_speech/Transcript.swift test/ios/main.swift -o "$RUNNER_TEMP/transcript"
+          "$RUNNER_TEMP/transcript"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create an app that uses the package
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          flutter create --platforms="$PLATFORM" "$RUNNER_TEMP/app"
+          cp example/lib/main.dart "$RUNNER_TEMP/app/lib/main.dart"
+          cd "$RUNNER_TEMP/app"
+          flutter pub add magic_speech --path "$GITHUB_WORKSPACE"
+
+      - name: Build it
+        working-directory: ${{ runner.temp }}/app
+        run: ${{ matrix.build }}
