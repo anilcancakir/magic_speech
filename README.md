@@ -1,0 +1,167 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anilcancakir/magic_speech/master/.github/logo.png" width="120" alt="Magic Speech logo" />
+</p>
+
+<h1 align="center">Magic Speech</h1>
+
+<p align="center">
+  <strong>Dictate into a text field, with the audio staying on the phone.</strong><br/>
+  The <code>Speech</code> facade turns speech into text with the recogniser of the Android or iOS device itself, refuses where the device cannot do it, and comes with a fake for tests.
+</p>
+
+<p align="center">
+  <a href="https://pub.dev/packages/magic_speech"><img src="https://img.shields.io/pub/v/magic_speech.svg" alt="pub package"></a>
+  <a href="https://github.com/anilcancakir/magic_speech/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/anilcancakir/magic_speech/ci.yml?branch=master&label=CI" alt="CI"></a>
+  <a href="https://codecov.io/gh/anilcancakir/magic_speech"><img src="https://codecov.io/gh/anilcancakir/magic_speech/graph/badge.svg" alt="codecov"></a>
+  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://pub.dev/packages/magic_speech/score"><img src="https://img.shields.io/pub/points/magic_speech" alt="pub points"></a>
+</p>
+
+<p align="center">
+  <a href="https://anilcancakir.com/magic/docs/speech">Documentation</a> ·
+  <a href="https://pub.dev/packages/magic_speech">pub.dev</a> ·
+  <a href="https://github.com/anilcancakir/magic_speech/issues">Issues</a>
+</p>
+
+## At a glance
+
+| Fact | Value |
+|---|---|
+| Package | [`magic_speech`](https://pub.dev/packages/magic_speech) |
+| Install | `flutter pub add magic_speech`, then the two iOS usage strings |
+| Import | `package:magic_speech/magic_speech.dart` |
+| Entry points | `Speech` (facade), `SpeechPermission`, `SpeechFailure`, `FakeSpeech` (what `Speech.fake` returns) |
+| Platforms | Android 12 and later, and iOS. The package builds everywhere else and answers "not supported" there. |
+| Requires | Dart >=3.13, Flutter >=3.47. The `magic` package is not needed. |
+| Dependencies | `speech_to_text`, `dowel` (runs the installer) |
+| License | MIT |
+
+## Install
+
+```bash
+flutter pub add magic_speech
+```
+
+On iOS, say in `ios/Runner/Info.plist` why the app listens. iOS shows both texts when it asks, and ends an app that asks without them:
+
+```xml
+<key>NSMicrophoneUsageDescription</key>
+<string>The microphone hears what you dictate.</string>
+<key>NSSpeechRecognitionUsageDescription</key>
+<string>Your phone turns what you dictate into text.</string>
+```
+
+Android needs nothing: the `RECORD_AUDIO` permission and the recogniser query are in the package's own manifest, which Gradle merges into the app. In a Magic app, `dart run magic:dowel plugin:install magic_speech` prints these steps; there is no provider to register.
+
+## Check the phone
+
+Offer the microphone only where the phone recognises the language on its own.
+
+```dart
+import 'package:magic_speech/magic_speech.dart';
+
+Future<bool> canDictate() => Speech.isSupported('en_US');
+```
+
+| Member | Returns | Meaning |
+|--------|---------|---------|
+| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the locale. Asks for no permission. iOS answers for the locale; Android answers for the phone as a whole. |
+| `Speech.hasPermission()` | `Future<bool>` | Whether the permission is there already. Asks nothing. |
+| `Speech.prepare()` | `Future<SpeechPermission>` | `granted`, `denied` or `unavailable`. Asks the first time. |
+
+## Listen
+
+```dart
+import 'package:flutter/widgets.dart';
+import 'package:magic_speech/magic_speech.dart';
+
+Future<void> dictate(TextEditingController field) {
+  return Speech.listen(
+    localeId: 'en_US',
+    onWords: (String words, bool isFinal) => field.text = words,
+    onFailure: (SpeechFailure failure) => print(failure.name),
+    onDone: () => print('The microphone is closed.'),
+  );
+}
+```
+
+| Member | Meaning |
+|--------|---------|
+| `Speech.listen(...)` | Opens the microphone. It closes after `listenFor` (60 seconds) or a silence of `pauseFor` (4 seconds); the phone may close it sooner. |
+| `Speech.stop()` | Closes the microphone. The final words and then `onDone` still arrive, within two and a half seconds. |
+| `Speech.cancel()` | Closes the microphone and throws away what was heard. No callback follows. |
+
+`onWords` gets everything heard so far each time. A listen ends exactly once, with `onDone` or with `onFailure`; a second `listen` ends the first one without a callback.
+
+| `SpeechFailure` | When |
+|-----------------|------|
+| `nothingHeard` | The microphone was open and the phone recognised no words. |
+| `permissionDenied` | The microphone or speech recognition is refused. The person can change it in the system settings. |
+| `unavailable` | The device cannot recognise the locale, or its recogniser could not run. |
+
+## Privacy
+
+The audio does not leave the phone. `Speech.listen` asks the platform first and opens no microphone unless Android reports an on-device recogniser (`SpeechRecognizer.isOnDeviceRecognitionAvailable`) or iOS reports the locale as supported on the device (`supportsOnDeviceRecognition`), and it then asks for on-device recognition only. There is no network fallback to turn on.
+
+This package logs no words, no audio and no locale. Its dependency does on iOS: `speech_to_text` 7.5.0 writes each result to the system log at debug level, a level iOS does not store by default but shows to a Mac that streams the log of a connected phone.
+
+## Test
+
+`Speech.fake()` replaces the phone; the test plays the words.
+
+```dart
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magic_speech/magic_speech.dart';
+
+void main() {
+  tearDown(Speech.unfake);
+
+  test('the words land in the note', () async {
+    final FakeSpeech speech = Speech.fake();
+    String note = '';
+
+    await Speech.listen(
+      localeId: 'en_US',
+      onWords: (String words, bool isFinal) => note = words,
+      onFailure: (_) {},
+      onDone: () {},
+    );
+    speech.hear('hello', isFinal: true);
+
+    expect(note, 'hello');
+    speech.assertListened('en_US');
+  });
+}
+```
+
+## For AI coding agents
+
+Rules for an agent writing code against this package. Each one is a mistake that costs a user a crash or a dead microphone button.
+
+| Do | Because |
+|----|---------|
+| Import only `package:magic_speech/magic_speech.dart` | Everything under `src/` is private. |
+| Hide the microphone button while `Speech.isSupported` is false | `listen` refuses there, and no other recogniser takes over. |
+| Add both iOS usage strings before the first run | iOS ends an app that asks for the microphone or for speech recognition without them. |
+| Replace the text on each `onWords`, do not append it | It carries everything heard so far, not only the new words. |
+| Handle `unavailable` even after `isSupported` was true | Android answers for the phone, not for the language: a language that is not installed fails only in `listen`. |
+| Call `Speech.cancel()` when the screen is disposed | A listen otherwise keeps the microphone open and calls back into the closed screen. |
+| Do not wait for a callback after `Speech.cancel()` | None follows; reset the state where you cancel. |
+| Do not call `speech_to_text` next to this package | Both share one recogniser, and its `listen` may send audio to a server. |
+
+## Dependencies
+
+`speech_to_text` for the microphone and the recogniser; `dowel` to run the installer through `dart run magic:dowel`.
+
+## Links
+
+- [Documentation](https://anilcancakir.com/magic/docs/speech/getting-started/installation): installation, `Speech` and testing
+- [API reference](https://pub.dev/documentation/magic_speech/latest/)
+- [llms.txt](llms.txt) and the [agent skill](skills/magic-speech/SKILL.md) for AI coding agents: `npx skills add anilcancakir/magic_speech`
+- [Changelog](CHANGELOG.md)
+- [Report an issue](https://github.com/anilcancakir/magic_speech/issues)
+- [Security policy](SECURITY.md)
+
+## License
+
+MIT, see [LICENSE](LICENSE). Built by [Anılcan Çakır](https://anilcancakir.com).
