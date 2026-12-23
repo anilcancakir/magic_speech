@@ -61,7 +61,7 @@ Future<bool> canDictate() => Speech.isSupported('en_US');
 
 | Member | Returns | Meaning |
 |--------|---------|---------|
-| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the locale. Asks for no permission. iOS and Android 13 and later answer for the locale; Android 12 answers for the phone as a whole. |
+| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the language. Asks for no permission. iOS answers for the language, Android 13 and later for the language and region; Android 12 answers for the phone as a whole. |
 | `Speech.hasPermission()` | `Future<bool>` | Whether the permission is there already. Asks nothing. |
 | `Speech.prepare()` | `Future<SpeechPermission>` | `granted`, `denied` or `unavailable`. Asks the first time. |
 
@@ -143,6 +143,7 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Hide the microphone button while `Speech.isSupported` is false | `listen` refuses there, and no other recogniser takes over. |
 | Add both iOS usage strings before the first run | iOS ends an app that asks for the microphone or for speech recognition without them. |
 | Replace the text on each `onWords`, do not append it | It carries everything heard so far, not only the new words. |
+| Do not play a sound of the app during a listen on iOS | The listen takes the audio session: the sound stops and does not resume by itself. |
 | Handle `unavailable` even after `isSupported` was true | Android 12 answers for the phone, not for the language: a language that is not installed fails only in `listen`. |
 | Call `Speech.cancel()` when the screen is disposed | A listen otherwise keeps the microphone open and calls back into the closed screen. |
 | Do not wait for a callback after `Speech.cancel()` | None follows; reset the state where you cancel. |

@@ -35,7 +35,9 @@ Requires Dart >=3.13 and Flutter >=3.47. Import only the barrel, `package:magic_
 9. A second `Speech.listen` cancels the first one without a callback, its last words included. Do not cancel by hand first.
 10. Leaving the app ends a listen with the words so far. Do not restart it on your own when the person comes back.
 11. Do not fall back to another recogniser where this one refuses. It may send the audio to a server.
-12. State the privacy promise as it is: on iOS the system keeps the audio on the phone, on Android the on-device recogniser that comes with the phone does. The package logs no words.
+12. Play no sound of the app during a listen on iOS. The listen takes the audio session, so the sound stops and does not resume by itself; start it again in `onDone` or `onFailure`.
+13. Read `SpeechPermission.unavailable` as "nothing to ask the person for": no recogniser, an iOS restriction, or a prompt Android cancelled. Do not send the person to the app's settings for it.
+14. State the privacy promise as it is: on iOS the system keeps the audio on the phone, on Android the on-device recogniser that comes with the phone does. The package logs no words.
 
 `listenFor` (default 60 seconds) is the longest the microphone stays open, and `pauseFor` (default 4 seconds) the silence that closes it, the silence before the first word included. The phone may close it sooner.
 

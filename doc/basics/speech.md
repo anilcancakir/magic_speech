@@ -54,8 +54,8 @@ Future<void> dictate(TextEditingController field) async {
 
 | Platform | What it answers |
 |:---------|:----------------|
-| iOS | Whether the phone recognises this locale on the device |
-| Android 13 and later | Whether the phone has an on-device recogniser and this language is installed |
+| iOS | Whether the phone recognises this language on the device. The region is not compared |
+| Android 13 and later | Whether the phone has an on-device recogniser and this language is installed for this region |
 | Android 12 | Whether the phone has an on-device recogniser at all, whatever the locale |
 | Android 11 and older | `false` |
 | Web, macOS, Windows, Linux | `false` |
@@ -71,7 +71,7 @@ Android has the languages as separate downloads. On Android 12, and where the re
 |:-------------------|:--------|
 | `granted` | The phone is ready to listen. |
 | `denied` | The microphone or speech recognition is refused. The person can change it in the system settings. |
-| `unavailable` | There is no recogniser to ask for, or the platform is not Android or iOS. |
+| `unavailable` | There was nothing to allow or refuse: no recogniser, an iOS restriction (Screen Time, a managed device) on speech recognition, a prompt Android cancelled before it was answered, or a platform other than Android and iOS. |
 
 `listen` calls `prepare` itself. Call it on your own when you want to explain the prompt first: `hasPermission` tells whether one is about to come.
 
@@ -219,6 +219,7 @@ This package logs no words, no audio and no locale.
 | Appending `words` to the field on every `onWords` | It is everything heard so far. Write it after the text that was there before the listen. |
 | Reading `isSupported` as "this language works" on Android 12 | It speaks for the phone there. Handle `SpeechFailure.unavailable` as well, and hide the button then. |
 | Waiting for `onDone` after `cancel` | Nothing follows a cancel. Reset the state where you call it. |
+| Playing a sound of the app during a listen on iOS | The listen takes the audio session: the sound is stopped and does not resume by itself. Start it again in `onDone` or `onFailure`. Other apps' audio pauses and is told when it may resume. |
 | Leaving a screen without `cancel` | The microphone stays open until the listen ends, and its callbacks reach a disposed `State`. |
 | Counting on a new prompt after `permissionDenied` | iOS shows none, and Android stops after a second refusal. Point to the system settings. |
 | Missing usage strings on iOS | iOS ends the app at the first `prepare` or `listen`. Add both to `Info.plist`. |
