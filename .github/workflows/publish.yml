@@ -34,18 +34,19 @@ jobs:
             exit 1
           fi
 
-      # The tag, pubspec.yaml, the podspec and the agent skill must name one
-      # version, or pub.dev, the GitHub Release, the iOS pod and the skill
-      # would each carry a different one.
+      # The tag, pubspec.yaml, both native halves and the agent skill must name
+      # one version, or pub.dev, the GitHub Release, the iOS pod, the Android
+      # library and the skill would each carry a different one.
       - name: Check version stamps
         env:
           TAG: ${{ github.ref_name }}
         run: |
           pubspec="$(awk '/^version:/ { print $2 }' pubspec.yaml)"
           podspec="$(awk -F"'" '/s\.version/ { print $2 }' ios/magic_speech.podspec)"
+          gradle="$(awk -F'"' '/^version = / { print $2 }' android/build.gradle.kts)"
           skill="$(awk '/^version:/ { print $2; exit }' skills/magic-speech/SKILL.md)"
-          if [ "$TAG" != "$pubspec" ] || [ "$TAG" != "$podspec" ] || [ "$TAG" != "$skill" ]; then
-            echo "::error::Version mismatch: tag $TAG, pubspec.yaml $pubspec, podspec $podspec, skill $skill." >&2
+          if [ "$TAG" != "$pubspec" ] || [ "$TAG" != "$podspec" ] || [ "$TAG" != "$gradle" ] || [ "$TAG" != "$skill" ]; then
+            echo "::error::Version mismatch: tag $TAG, pubspec.yaml $pubspec, podspec $podspec, build.gradle.kts $gradle, skill $skill." >&2
             exit 1
           fi
 
