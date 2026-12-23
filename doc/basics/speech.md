@@ -32,7 +32,7 @@ Future<void> dictate(TextEditingController field) async {
 }
 ```
 
-`Speech` is a static facade over `speech_to_text`, held to on-device recognition. The `Future` of `listen` completes when the microphone is open or the listen was refused, not when the person has finished speaking: the callbacks report that.
+`Speech` is a static facade over the recogniser of the phone, held to the device. The `Future` of `listen` completes when the microphone is open or the listen was refused, not when the person has finished speaking: the callbacks report that.
 
 <a name="quick-reference"></a>
 ## Quick Reference
@@ -55,11 +55,12 @@ Future<void> dictate(TextEditingController field) async {
 | Platform | What it answers |
 |:---------|:----------------|
 | iOS | Whether the phone recognises this locale on the device |
-| Android 12 and later | Whether the phone has an on-device recogniser at all, whatever the locale |
+| Android 13 and later | Whether the phone has an on-device recogniser and this language is installed |
+| Android 12 | Whether the phone has an on-device recogniser at all, whatever the locale |
 | Android 11 and older | `false` |
 | Web, macOS, Windows, Linux | `false` |
 
-Android has the languages as separate downloads. A phone that has the recogniser but not the language answers `true` here, and the listen then fails with `SpeechFailure.unavailable`.
+Android has the languages as separate downloads. On Android 12, and where the recogniser does not list its languages, a phone that has the recogniser but not the language answers `true` here, and the listen then fails with `SpeechFailure.unavailable`.
 
 <a name="permission"></a>
 ## Permission
@@ -98,6 +99,8 @@ Future<bool> readyToDictate(Future<void> Function() explain) async {
 
 The phone may close the microphone sooner than either duration. `stop` closes it at once: the final words and then `onDone` arrive within two and a half seconds.
 
+A listen does not go on behind another app: leaving the app ends it on both platforms. On iOS a phone call, and a headset that is plugged in or removed, end it too. The words so far are the final ones then.
+
 <a name="how-a-listen-ends"></a>
 ## How a Listen Ends
 
@@ -105,15 +108,15 @@ Every listen ends exactly once, in one of these ways:
 
 | What happened | Callback |
 |:--------------|:---------|
-| The final words arrived | `onWords` with `isFinal` true, then `onDone` |
+| The microphone closed after some words: `stop`, a silence, `listenFor`, leaving the app | `onWords` with `isFinal` true, then `onDone` |
 | `stop` was called and nothing had been heard | `onDone` |
-| The microphone was open and the phone recognised no words | `onFailure(SpeechFailure.nothingHeard)` |
+| The microphone closed by itself and nothing had been heard | `onFailure(SpeechFailure.nothingHeard)` |
 | The microphone or speech recognition is refused | `onFailure(SpeechFailure.permissionDenied)` |
-| The device cannot recognise the locale, or its recogniser could not run | `onFailure(SpeechFailure.unavailable)` |
+| The device cannot recognise the locale, or its recogniser could not run or broke off | `onFailure(SpeechFailure.unavailable)` |
 | `cancel` was called | None |
 | Another `listen` was called | None for the first one; the second starts |
 
-What the phone reports late about an ended listen is dropped, so it never reaches the next one. A second `listen` after `stop` waits for the first to finish before it opens the microphone.
+What the phone reports late about an ended listen is dropped, so it never reaches the next one. A second `listen` right after `stop` drops the last words of the first; wait for its `onDone` to keep them.
 
 <a name="a-dictation-field"></a>
 ## A Dictation Field
@@ -199,9 +202,14 @@ class _NoteFieldState extends State<NoteField> {
 <a name="privacy"></a>
 ## Privacy
 
-The audio does not leave the phone. Before each listen the package asks the platform whether it recognises on the device (`SpeechRecognizer.isOnDeviceRecognitionAvailable` on Android 12 and later, `supportsOnDeviceRecognition` on iOS), and opens no microphone when the answer is no. The check matters most on Android, where `speech_to_text` on its own falls back to a networked recogniser even when it is asked for on-device recognition.
+The audio does not leave the phone. There is no option for a network recogniser: where the device cannot do it, the listen fails and no microphone opens. What stands behind that differs per platform:
 
-This package logs no words, no audio and no locale. `speech_to_text` 7.5.0 writes each result to the iOS system log at debug level. iOS does not store that level by default, but a Mac that streams the log of a connected phone shows it. Take that into account in what you promise about dictated text.
+| Platform | What the package does | Who guarantees it |
+|:---------|:----------------------|:------------------|
+| iOS | Listens only with a recogniser that reports `supportsOnDeviceRecognition` for this language, and sets `requiresOnDeviceRecognition` on the request | iOS, which must not send the audio of such a request over the network |
+| Android 12 and later | Uses only the recogniser of `SpeechRecognizer.createOnDeviceSpeechRecognizer`, and asks it to stay offline with `EXTRA_PREFER_OFFLINE` | The on-device recogniser itself. It comes with the phone, and the package cannot look inside it |
+
+This package logs no words, no audio and no locale.
 
 <a name="gotchas"></a>
 ## Gotchas
@@ -209,12 +217,12 @@ This package logs no words, no audio and no locale. `speech_to_text` 7.5.0 write
 | Mistake | Fix |
 |:--------|:----|
 | Appending `words` to the field on every `onWords` | It is everything heard so far. Write it after the text that was there before the listen. |
-| Reading `isSupported` as "this language works" on Android | It speaks for the phone. Handle `SpeechFailure.unavailable` as well, and hide the button then. |
+| Reading `isSupported` as "this language works" on Android 12 | It speaks for the phone there. Handle `SpeechFailure.unavailable` as well, and hide the button then. |
 | Waiting for `onDone` after `cancel` | Nothing follows a cancel. Reset the state where you call it. |
 | Leaving a screen without `cancel` | The microphone stays open until the listen ends, and its callbacks reach a disposed `State`. |
 | Counting on a new prompt after `permissionDenied` | iOS shows none, and Android stops after a second refusal. Point to the system settings. |
 | Missing usage strings on iOS | iOS ends the app at the first `prepare` or `listen`. Add both to `Info.plist`. |
-| Using `speech_to_text` directly in the same app | Both share one recogniser, and its own `listen` may use a server. |
+| Falling back to another recogniser where this one refuses | It may send the audio to a server, which is what the refusal prevents. |
 
 <a name="related-documentation"></a>
 ## Related Documentation

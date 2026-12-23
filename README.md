@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/anilcancakir/magic_speech/master/.github/logo.png" width="120" alt="Magic Speech logo" />
-</p>
-
 <h1 align="center">Magic Speech</h1>
 
 <p align="center">
@@ -33,7 +29,7 @@
 | Entry points | `Speech` (facade), `SpeechPermission`, `SpeechFailure`, `FakeSpeech` (what `Speech.fake` returns) |
 | Platforms | Android 12 and later, and iOS. The package builds everywhere else and answers "not supported" there. |
 | Requires | Dart >=3.13, Flutter >=3.47. The `magic` package is not needed. |
-| Dependencies | `speech_to_text`, `dowel` (runs the installer) |
+| Dependencies | `dowel` (runs the installer) |
 | License | MIT |
 
 ## Install
@@ -65,7 +61,7 @@ Future<bool> canDictate() => Speech.isSupported('en_US');
 
 | Member | Returns | Meaning |
 |--------|---------|---------|
-| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the locale. Asks for no permission. iOS answers for the locale; Android answers for the phone as a whole. |
+| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the locale. Asks for no permission. iOS and Android 13 and later answer for the locale; Android 12 answers for the phone as a whole. |
 | `Speech.hasPermission()` | `Future<bool>` | Whether the permission is there already. Asks nothing. |
 | `Speech.prepare()` | `Future<SpeechPermission>` | `granted`, `denied` or `unavailable`. Asks the first time. |
 
@@ -91,19 +87,22 @@ Future<void> dictate(TextEditingController field) {
 | `Speech.stop()` | Closes the microphone. The final words and then `onDone` still arrive, within two and a half seconds. |
 | `Speech.cancel()` | Closes the microphone and throws away what was heard. No callback follows. |
 
-`onWords` gets everything heard so far each time. A listen ends exactly once, with `onDone` or with `onFailure`; a second `listen` ends the first one without a callback.
+`onWords` gets everything heard so far each time. A listen ends exactly once, with `onDone` or with `onFailure`; a second `listen` cancels the first one without a callback. A silence and leaving the app keep the words so far as the final ones.
 
 | `SpeechFailure` | When |
 |-----------------|------|
-| `nothingHeard` | The microphone was open and the phone recognised no words. |
+| `nothingHeard` | The microphone closed by itself and the phone had recognised no words. |
 | `permissionDenied` | The microphone or speech recognition is refused. The person can change it in the system settings. |
-| `unavailable` | The device cannot recognise the locale, or its recogniser could not run. |
+| `unavailable` | The device cannot recognise the locale, or its recogniser could not run or broke off. |
 
 ## Privacy
 
-The audio does not leave the phone. `Speech.listen` asks the platform first and opens no microphone unless Android reports an on-device recogniser (`SpeechRecognizer.isOnDeviceRecognitionAvailable`) or iOS reports the locale as supported on the device (`supportsOnDeviceRecognition`), and it then asks for on-device recognition only. There is no network fallback to turn on.
+The audio does not leave the phone, and each platform guarantees it in its own way:
 
-This package logs no words, no audio and no locale. Its dependency does on iOS: `speech_to_text` 7.5.0 writes each result to the system log at debug level, a level iOS does not store by default but shows to a Mac that streams the log of a connected phone.
+- **iOS**: the microphone opens only when the recogniser that is about to listen reports `supportsOnDeviceRecognition`, and the request sets `requiresOnDeviceRecognition`, which forbids iOS to send the audio over the network.
+- **Android**: the package only uses the recogniser of `SpeechRecognizer.createOnDeviceSpeechRecognizer`, which Android 12 and later provide for recognition on the device. The guarantee is that recogniser's own: it comes with the phone, and the package asks it to stay offline but cannot look inside it.
+
+There is no network fallback to turn on, and the package logs no words, no audio and no locale.
 
 ## Test
 
@@ -144,14 +143,14 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Hide the microphone button while `Speech.isSupported` is false | `listen` refuses there, and no other recogniser takes over. |
 | Add both iOS usage strings before the first run | iOS ends an app that asks for the microphone or for speech recognition without them. |
 | Replace the text on each `onWords`, do not append it | It carries everything heard so far, not only the new words. |
-| Handle `unavailable` even after `isSupported` was true | Android answers for the phone, not for the language: a language that is not installed fails only in `listen`. |
+| Handle `unavailable` even after `isSupported` was true | Android 12 answers for the phone, not for the language: a language that is not installed fails only in `listen`. |
 | Call `Speech.cancel()` when the screen is disposed | A listen otherwise keeps the microphone open and calls back into the closed screen. |
 | Do not wait for a callback after `Speech.cancel()` | None follows; reset the state where you cancel. |
-| Do not call `speech_to_text` next to this package | Both share one recogniser, and its `listen` may send audio to a server. |
+| Do not fall back to another recogniser where this one refuses | It may send the audio to a server, which is what the refusal prevents. |
 
 ## Dependencies
 
-`speech_to_text` for the microphone and the recogniser; `dowel` to run the installer through `dart run magic:dowel`.
+`dowel`, to run the installer through `dart run magic:dowel`. The microphone and the recogniser are the package's own code over the system frameworks.
 
 ## Links
 

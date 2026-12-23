@@ -25,16 +25,17 @@ Requires Dart >=3.13 and Flutter >=3.47. Import only the barrel, `package:magic_
 ## Rules
 
 1. Show the microphone button only while `Speech.isSupported(localeId)` is true. It asks for no permission. It is false below Android 12, on the web and on every platform but Android and iOS.
-2. Handle `SpeechFailure.unavailable` even after rule 1. iOS answers per locale, but Android answers for the phone as a whole, so a language that is not installed fails only in the listen. Hide the button then.
+2. Handle `SpeechFailure.unavailable` even after rule 1. iOS and Android 13 and later answer per language, but Android 12 answers for the phone as a whole, so a language that is not installed fails only in the listen. Hide the button then.
 3. `Speech.listen` calls `Speech.prepare` itself. Call `prepare` on your own only to explain the prompt first, and use `Speech.hasPermission`, which asks nothing, to know whether one is coming.
 4. After `permissionDenied`, point to the system settings. iOS never asks again, and Android stops after a second refusal.
 5. Replace the text on each `onWords`; it carries everything heard so far. Keep what was typed before the listen and write the words after it.
-6. End your listening state in both `onDone` and `onFailure`. A listen calls exactly one of them, once. `onDone` without words before it means that nothing was heard.
+6. End your listening state in both `onDone` and `onFailure`. A listen calls exactly one of them, once. A silence without words is `nothingHeard`; `onDone` without words before it means that `Speech.stop` came first.
 7. `Speech.stop` keeps the listen alive for its final words, up to two and a half seconds. `Speech.cancel` drops them, and no callback follows, so reset your state where you cancel.
 8. Call `Speech.cancel()` in `dispose`. Otherwise the microphone stays open and the callbacks reach a disposed `State`.
-9. A second `Speech.listen` ends the first one without a callback. Do not cancel by hand first.
-10. Do not add `speech_to_text` next to this package. Both share one recogniser, and its own `listen` may send audio to a server.
-11. Do not promise that dictated text is never logged on iOS: `speech_to_text` 7.5.0 writes each result to the system log at debug level. This package logs nothing.
+9. A second `Speech.listen` cancels the first one without a callback, its last words included. Do not cancel by hand first.
+10. Leaving the app ends a listen with the words so far. Do not restart it on your own when the person comes back.
+11. Do not fall back to another recogniser where this one refuses. It may send the audio to a server.
+12. State the privacy promise as it is: on iOS the system keeps the audio on the phone, on Android the on-device recogniser that comes with the phone does. The package logs no words.
 
 `listenFor` (default 60 seconds) is the longest the microphone stays open, and `pauseFor` (default 4 seconds) the silence that closes it, the silence before the first word included. The phone may close it sooner.
 

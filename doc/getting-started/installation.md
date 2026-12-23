@@ -35,7 +35,7 @@ dart run magic:dowel plugin:install magic_speech
 | Flutter | `>=3.47.0` |
 | Android | 12 (API 31) and later to dictate; an older version runs the app and answers "not supported" |
 | iOS | 13.0 and later, on a phone that recognises the locale on the device |
-| Dependencies | `speech_to_text` and `dowel`, pulled in automatically. `magic` is not needed |
+| Dependencies | `dowel`, pulled in automatically. `magic` is not needed |
 
 <a name="ios"></a>
 ## iOS
