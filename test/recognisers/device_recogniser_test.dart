@@ -236,6 +236,20 @@ void main() {
       expect(phone.calls.last.method, 'stop');
     });
 
+    // iOS sends the words before it again with every empty partial result.
+    testListen('takes the same words once more for silence', (
+      WidgetTester tester,
+    ) async {
+      await listen();
+      await phone.words('hello');
+      await tester.pump(const Duration(seconds: 3));
+      await phone.words('hello');
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.calls.last.method, 'stop');
+      expect(heard, <String>['first hello']);
+    });
+
     testListen('refuses an unsupported locale and asks no permission', (
       _,
     ) async {
@@ -381,6 +395,47 @@ void main() {
       );
 
       expect(errors, <Matcher>[isStateError]);
+    });
+
+    testListen('ends even when the app throws on the final words', (_) async {
+      final List<Object> errors = <Object>[];
+      await listen(onWords: (_, _) => throw StateError('in the app'));
+
+      await runZonedGuarded(
+        () => phone.words('hello', isFinal: true),
+        (Object error, _) => errors.add(error),
+      );
+
+      expect(errors, <Matcher>[isStateError]);
+      expect(heard, <String>['first done']);
+    });
+
+    testListen('goes on after the app throws on partial words', (_) async {
+      await listen(
+        onWords: (String words, bool isFinal) {
+          heard.add(words);
+          if (!isFinal) throw StateError('in the app');
+        },
+      );
+
+      await runZonedGuarded(() => phone.words('hello'), (_, _) {});
+      await phone.end();
+
+      expect(heard, <String>['hello', 'hello', 'first done']);
+    });
+
+    testListen('is over even when the app throws from onDone', (_) async {
+      await listen(onDone: () => throw StateError('in the app'));
+      await runZonedGuarded(() => phone.words('one', isFinal: true), (_, _) {});
+
+      await listen(name: 'second');
+      await phone.words('two', isFinal: true);
+
+      expect(heard, <String>[
+        'first one (final)',
+        'second two (final)',
+        'second done',
+      ]);
     });
   });
 

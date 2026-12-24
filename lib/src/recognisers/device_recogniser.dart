@@ -225,9 +225,12 @@ class DeviceRecogniser implements SpeechRecogniser {
   }
 
   void _heardWords(_Listen listen, String words, bool isFinal) {
-    if (words.isNotEmpty) listen.words = words;
+    final bool isNew = words.isNotEmpty && words != listen.words;
+    if (isNew) listen.words = words;
     if (isFinal) return _finish(listen);
-    if (words.isEmpty) return;
+
+    // A result without a new word is silence, and the pause runs on.
+    if (!isNew) return;
 
     if (!listen.isClosing) _awaitWords(listen);
     listen.onWords(listen.words, false);
@@ -293,8 +296,11 @@ class DeviceRecogniser implements SpeechRecogniser {
       return _end(listen, listen.isStopped ? null : SpeechFailure.nothingHeard);
     }
 
-    listen.onWords(listen.words, true);
-    _end(listen, null);
+    try {
+      listen.onWords(listen.words, true);
+    } finally {
+      _end(listen, null);
+    }
   }
 
   void _end(_Listen listen, SpeechFailure? failure) {
