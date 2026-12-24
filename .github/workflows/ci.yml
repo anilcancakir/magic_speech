@@ -100,6 +100,11 @@ jobs:
         working-directory: ${{ runner.temp }}/app
         run: ${{ matrix.build }}
 
+      - name: Test the Android half's silence gate, levels, words and refusals
+        if: matrix.platform == 'android'
+        working-directory: ${{ runner.temp }}/app/android
+        run: ./gradlew :magic_speech:testDebugUnitTest
+
       # The build above took the package from Package.swift. Its output goes
       # first, so that nothing it compiled hides a mistake in the podspec.
       # `magic` brings `app_settings`, which has no podspec from 8.0.0 on, so an
