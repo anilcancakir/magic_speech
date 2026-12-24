@@ -58,7 +58,7 @@ Future<void> dictate(TextEditingController field) async {
 | Android 13 and later | Whether the phone has an on-device recogniser and this language is installed for this region |
 | Android 12 | Whether the phone has an on-device recogniser at all, whatever the locale |
 | Android 11 and older | `false` |
-| Web, macOS, Windows, Linux | `false` |
+| Web, macOS, Windows, Linux, tvOS | `false` |
 
 Android has the languages as separate downloads. On Android 12, and where the recogniser does not list its languages, a phone that has the recogniser but not the language answers `true` here, and only the listen finds out. It fails with `SpeechFailure.unavailable`, so hide the button then; `isSupported` keeps answering `true`. A recogniser that does not name the language as the reason makes it `SpeechFailure.interrupted` instead, on every try: when a retry fails the same way, say that the language may be missing on the phone.
 

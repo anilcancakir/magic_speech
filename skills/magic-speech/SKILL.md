@@ -9,7 +9,7 @@ when_to_use: "Use when code imports package:magic_speech, touches Speech or Fake
 
 On-device speech to text for a Flutter app on Android and iOS. The `Speech` facade asks the platform whether the phone recognises a locale itself, asks for the permission, opens the microphone and hands over the words. Where the device cannot do it, `Speech.listen` refuses: the audio never goes to a server. `Speech.fake` replaces the phone in a test.
 
-This skill covers `magic_speech` only. It has no widget and no text to speech. The Magic framework is the `magic-framework` skill, and this package does not need it.
+This skill covers `magic_speech` only. It has no widget and no text to speech. The Magic framework is the `magic-framework` skill; this package takes only the tvOS check from `magic`, so the app needs no provider and no Magic boot.
 
 ## Install
 
@@ -24,7 +24,7 @@ Requires Dart >=3.13 and Flutter >=3.47. Import only the barrel, `package:magic_
 
 ## Rules
 
-1. Show the microphone button only while `Speech.isSupported(localeId)` is true. It asks for no permission. It is false below Android 12, on the web and on every platform but Android and iOS.
+1. Show the microphone button only while `Speech.isSupported(localeId)` is true. It asks for no permission. It is false below Android 12, on the web, on tvOS and on every platform but Android and iOS.
 2. Tell the two failures of the phone apart. `SpeechFailure.unavailable` means that this phone cannot do it, so hide the button. `SpeechFailure.interrupted` means that this one listen could not start or broke off (a busy recogniser or microphone, a cancelled prompt, the app left before it opened), so keep the button and offer a retry. Handle `unavailable` even after rule 1: iOS and Android 13 and later answer per language, but Android 12 answers for the phone as a whole, so a language that is not installed fails only in the listen. A recogniser that does not name the reason makes that `interrupted` on every try; when a retry fails the same way, say on Android that the language may be missing on the phone, and on iOS ask the person to turn on Dictation in Settings > General > Keyboard.
 3. `Speech.listen` calls `Speech.prepare` itself. Call `prepare` on your own only to explain the prompt first, and use `Speech.hasPermission`, which asks nothing, to know whether one is coming.
 4. After `permissionDenied`, point to the system settings. iOS never asks again, and Android stops after a second refusal.

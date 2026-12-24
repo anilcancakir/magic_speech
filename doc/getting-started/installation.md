@@ -34,8 +34,9 @@ dart run magic:dowel plugin:install magic_speech
 | Dart | `>=3.13.0` |
 | Flutter | `>=3.47.0` |
 | Android | 12 (API 31) and later to dictate; an older version runs the app and answers "not supported" |
-| iOS | 13.0 and later, on a phone that recognises the locale on the device |
-| Dependencies | `dowel`, pulled in automatically. `magic` is not needed |
+| iOS | 15.0 and later, on a phone that recognises the locale on the device |
+| Dependencies | `magic` (the tvOS check) and `dowel`, pulled in automatically. The app does not have to be a Magic app, but `magic` brings its own dependencies, such as `go_router`, `dio` and `flutter_secure_storage`, and their versions must fit the app's |
+| Linux and Windows | Through `magic`, a Linux build needs `libsecret-1-dev` and a Windows build the C++ ATL component |
 
 <a name="ios"></a>
 ## iOS

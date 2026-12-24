@@ -20,6 +20,10 @@ dependencies:
   # Runs install.yaml through `dart run magic:dowel plugin:install`. The runtime
   # barrel never imports it.
   dowel: ^1.0.0
+  # The one tvOS seam of the ecosystem: Flutter reports an Apple TV as iOS, so
+  # DeviceRecogniser asks MagicPlatform.isTvOS. 1.3.0 is the first release with
+  # `MagicPlatform`.
+  magic: ^1.3.0
 
 dev_dependencies:
   flutter_test:

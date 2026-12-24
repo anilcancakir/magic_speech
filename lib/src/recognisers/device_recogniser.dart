@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:magic/magic.dart' show MagicPlatform;
 
 import '../speech_failure.dart';
 import '../speech_permission.dart';
@@ -39,6 +40,7 @@ class DeviceRecogniser implements SpeechRecogniser {
 
   bool get _isPhone =>
       !_isWeb &&
+      !MagicPlatform.isTvOS &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS);
 
