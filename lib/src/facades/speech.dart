@@ -43,7 +43,7 @@ abstract final class Speech {
   /// Whether the phone recognises speech in [localeId] (`tr_TR`, `en_US`) on
   /// the device itself. Asks for no permission.
   ///
-  /// iOS answers for the language and does not compare the region. Android 13
+  /// iOS and macOS answer for the language and do not compare the region. Android 13
   /// and later answers for the languages and regions that are installed.
   /// Android 12, or a recogniser that does not list its languages, answers for
   /// the phone as a whole: a missing language is then only found out by
@@ -58,12 +58,14 @@ abstract final class Speech {
   /// [prepare] would ask nothing. Asks nothing itself.
   static Future<bool> hasPermission() => _recogniser.hasPermission();
 
-  /// Asks for the microphone, and on iOS for speech recognition too, unless the
-  /// person has already answered. Android asks once more after a refusal.
+  /// Asks for the microphone, and on iOS and macOS for speech recognition too,
+  /// unless the person has already answered. Android asks once more after a
+  /// refusal.
   ///
-  /// On iOS the app must carry `NSMicrophoneUsageDescription` and
+  /// On iOS and macOS the app must carry `NSMicrophoneUsageDescription` and
   /// `NSSpeechRecognitionUsageDescription` in its `Info.plist`, or the system
-  /// ends the app here.
+  /// ends the app here. A sandboxed macOS app also needs the
+  /// `com.apple.security.device.audio-input` entitlement.
   static Future<SpeechPermission> prepare() => _recogniser.prepare();
 
   /// Opens the microphone and recognises [localeId] on the device only.
@@ -121,8 +123,9 @@ abstract final class Speech {
   /// Whether the phone can wait for a phrase in [localeId] on the device
   /// itself. Asks for no permission.
   ///
-  /// A phone may support a [listen] and no [wake]. Always false on the web, on
-  /// tvOS and on every platform but Android, iOS and macOS.
+  /// A phone may support a [listen] and no [wake]: Android needs version 13 and
+  /// the language installed for its on-device recogniser. Always false on the
+  /// web, on tvOS and on every platform but Android, iOS and macOS.
   static Future<bool> isWakeSupported(String localeId) =>
       _recogniser.isWakeSupported(localeId);
 

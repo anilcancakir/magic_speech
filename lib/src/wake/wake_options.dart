@@ -31,8 +31,8 @@ class WakeOptions {
   /// Has no effect on a phrase of one word.
   final bool eager;
 
-  /// Whether the final text must hold the whole phrase where it was first
-  /// heard. False lets the name alone confirm it, which forgives a misheard
+  /// Whether the final text must hold the whole phrase, opener included.
+  /// False lets the name alone confirm it, which forgives a misheard
   /// opener and wakes a little more often by mistake.
   final bool strict;
 
