@@ -9,7 +9,6 @@ import android.os.Looper
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import java.util.Locale
 
 /** How long the recogniser may take to list its languages. */
@@ -23,20 +22,20 @@ private const val ANSWER_WITHIN_MS = 2000L
 internal class InstalledLanguages(
     private val context: Context,
 ) : RecognitionSupportCallback {
-    private val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+    private val recognizer = OnDeviceRecognizers.create(context)
     private val main = Handler(Looper.getMainLooper())
-    private val giveUp = Runnable { answer(true) }
+    private val giveUp = Runnable { answer(null) }
 
     private lateinit var wanted: Locale
-    private var onAnswer: ((Boolean) -> Unit)? = null
+    private var onAnswer: ((Boolean?) -> Unit)? = null
 
     /**
-     * Answers whether [languageTag] is installed, or true when the recogniser
-     * does not tell: the phone has one, and the listen finds out the rest.
+     * Answers whether [languageTag] is installed, or null when the recogniser
+     * does not tell.
      */
     fun include(
         languageTag: String,
-        onAnswer: (Boolean) -> Unit,
+        onAnswer: (Boolean?) -> Unit,
     ) {
         wanted = Locale.forLanguageTag(languageTag)
         this.onAnswer = onAnswer
@@ -57,16 +56,16 @@ internal class InstalledLanguages(
                 support.supportedOnDeviceLanguages.isEmpty() &&
                 support.pendingOnDeviceLanguages.isEmpty()
 
-        answer(toldNothing || installed.any { covers(Locale.forLanguageTag(it.replace('_', '-'))) })
+        answer(if (toldNothing) null else installed.any { covers(Locale.forLanguageTag(tagOf(it))) })
     }
 
-    override fun onError(error: Int) = answer(true)
+    override fun onError(error: Int) = answer(null)
 
-    private fun answer(isInstalled: Boolean) {
+    private fun answer(isInstalled: Boolean?) {
         val respond = onAnswer ?: return
         onAnswer = null
         main.removeCallbacks(giveUp)
-        recognizer.destroy()
+        OnDeviceRecognizers.giveBack(recognizer)
         respond(isInstalled)
     }
 
