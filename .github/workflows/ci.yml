@@ -88,3 +88,13 @@ jobs:
       - name: Build it
         working-directory: ${{ runner.temp }}/app
         run: ${{ matrix.build }}
+
+      # The build above took the package from Package.swift. Its output goes
+      # first, so that nothing it compiled hides a mistake in the podspec.
+      - name: Build it through CocoaPods
+        if: matrix.platform == 'ios'
+        working-directory: ${{ runner.temp }}/app
+        run: |
+          flutter config --no-enable-swift-package-manager
+          rm -rf build
+          ${{ matrix.build }}
