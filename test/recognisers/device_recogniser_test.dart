@@ -100,6 +100,7 @@ void main() {
 
       expect(heard, <String>['first unavailable']);
       expect(phone.calls, isEmpty);
+      expect(phone.resets, 0);
     }
 
     for (final TargetPlatform platform in <TargetPlatform>[
