@@ -1,6 +1,9 @@
 import '../speech_failure.dart';
 import '../speech_options.dart';
 import '../speech_permission.dart';
+import '../wake/wake_handlers.dart';
+import '../wake/wake_listen.dart';
+import '../wake/wake_request.dart';
 
 /// Receives the words of one listen.
 ///
@@ -32,4 +35,11 @@ abstract interface class SpeechRecogniser {
   Future<void> stop();
 
   Future<void> cancel();
+
+  Future<bool> isWakeSupported(String localeId);
+
+  Future<WakeListen> wake({
+    required WakeRequest request,
+    required WakeHandlers handlers,
+  });
 }

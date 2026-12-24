@@ -9,6 +9,10 @@ import 'package:magic_speech/src/recognisers/device_recogniser.dart';
 import 'package:magic_speech/src/speech_failure.dart';
 import 'package:magic_speech/src/speech_options.dart';
 import 'package:magic_speech/src/speech_permission.dart';
+import 'package:magic_speech/src/wake/wake_handlers.dart';
+import 'package:magic_speech/src/wake/wake_listen.dart';
+import 'package:magic_speech/src/wake/wake_options.dart';
+import 'package:magic_speech/src/wake/wake_request.dart';
 
 import '../support/fake_speech_platform.dart';
 
@@ -46,6 +50,27 @@ void main() {
           onFailure ??
           (SpeechFailure failure) => heard.add('$name ${failure.name}'),
       onDone: onDone ?? () => heard.add('$name done'),
+    );
+  }
+
+  Future<WakeListen> wake({
+    WakeOptions options = const WakeOptions(),
+    SpeechOptions? speech,
+    void Function(double level)? onLevel,
+  }) {
+    return recogniser.wake(
+      request: WakeRequest(
+        phrases: <String>['Hey Kalem', 'Hey Defter'],
+        localeId: 'tr_TR',
+        options: options,
+        speech: SpeechOptions.builtIn.mergedWith(speech),
+      ),
+      handlers: WakeHandlers(
+        onWake: (_) => heard.add('wake'),
+        onCommand: (_) => heard.add('command'),
+        onFailure: (SpeechFailure failure) => heard.add('wake ${failure.name}'),
+        onLevel: onLevel,
+      ),
     );
   }
 
@@ -95,14 +120,16 @@ void main() {
   group('off the phone', () {
     Future<void> expectUnsupported() async {
       expect(await recogniser.isSupported('en_US'), isFalse);
+      expect(await recogniser.isWakeSupported('en_US'), isFalse);
       expect(await recogniser.hasPermission(), isFalse);
       expect(await recogniser.prepare(), SpeechPermission.unavailable);
 
       await listen();
       await recogniser.stop();
       await recogniser.cancel();
+      expect((await wake()).state.value, WakeState.ended);
 
-      expect(heard, <String>['first unavailable']);
+      expect(heard, <String>['first unavailable', 'wake unavailable']);
       expect(phone.calls, isEmpty);
       expect(phone.resets, 0);
     }
@@ -193,6 +220,157 @@ void main() {
 
       expect(await recogniser.isSupported('en_US'), isFalse);
     });
+  });
+
+  group('isWakeSupported', () {
+    for (final TargetPlatform platform in <TargetPlatform>[
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+      TargetPlatform.macOS,
+    ]) {
+      test('passes on what ${platform.name} says about the locale', () async {
+        debugDefaultTargetPlatformOverride = platform;
+        expect(await recogniser.isWakeSupported('tr_TR'), isTrue);
+
+        phone.wakeSupported = false;
+        expect(await recogniser.isWakeSupported('en_US'), isFalse);
+        expect(phone.calls.last.method, 'isWakeSupported');
+        expect(phone.calls.last.arguments, 'en_US');
+      });
+    }
+
+    test('is false where the native half does not know the call', () async {
+      phone.unknown.add('isWakeSupported');
+
+      expect(await recogniser.isWakeSupported('tr_TR'), isFalse);
+      expect(await recogniser.isSupported('tr_TR'), isTrue);
+    });
+
+    test('is false when the platform cannot tell', () async {
+      phone.broken = 'isWakeSupported';
+
+      expect(await recogniser.isWakeSupported('tr_TR'), isFalse);
+    });
+  });
+
+  group('wake', () {
+    testListen('checks the locale, then the permission, then opens', (_) async {
+      final WakeListen listening = await wake(
+        options: const WakeOptions(
+          silence: Duration(milliseconds: 900),
+          aliases: <String, List<String>>{
+            'Hey Kalem': <String>['Ey Kalem', 'Hay Kalem'],
+          },
+        ),
+      );
+
+      expect(phone.methods, <String>['isWakeSupported', 'prepare', 'wake']);
+      expect(phone.calls.first.arguments, 'tr_TR');
+      expect(phone.wakes.single, <String, Object?>{
+        'id': phone.lastWakeId,
+        'localeId': 'tr_TR',
+        'phrases': <String>['Hey Kalem', 'Ey Kalem', 'Hay Kalem', 'Hey Defter'],
+        'silence': 900,
+        'hints': <String>[],
+        'punctuation': false,
+        'task': 'dictation',
+        'maskOffensiveWords': null,
+        'otherAudio': 'pause',
+        'bluetooth': true,
+        'haptics': false,
+        'levels': false,
+      });
+      await listening.stop();
+    });
+
+    testListen('sends the speech options it was given', (_) async {
+      final WakeListen listening = await wake(
+        onLevel: (_) {},
+        speech: const SpeechOptions(
+          hints: <String>['Ankara'],
+          punctuation: true,
+          task: SpeechTask.search,
+          maskOffensiveWords: true,
+          otherAudio: OtherAudio.duck,
+          bluetooth: false,
+          haptics: true,
+        ),
+      );
+
+      expect(
+        phone.wakes.single,
+        allOf(<Matcher>[
+          containsPair('hints', <String>['Ankara']),
+          containsPair('punctuation', true),
+          containsPair('task', 'search'),
+          containsPair('maskOffensiveWords', true),
+          containsPair('otherAudio', 'duck'),
+          containsPair('bluetooth', false),
+          containsPair('haptics', true),
+          containsPair('levels', true),
+        ]),
+      );
+      await listening.stop();
+    });
+
+    testListen('shares the ids of the listens', (_) async {
+      await listen();
+      await phone.words('bir', isFinal: true);
+      final WakeListen listening = await wake();
+
+      expect(phone.lastWakeId, greaterThan(phone.lastId));
+      await listening.stop();
+    });
+
+    testListen('fails where the phone does not support it', (_) async {
+      phone.wakeSupported = false;
+
+      expect((await wake()).state.value, WakeState.ended);
+
+      expect(heard, <String>['wake unavailable']);
+      expect(phone.methods, <String>['isWakeSupported']);
+    });
+
+    testListen('fails where the native half does not know it', (_) async {
+      phone.unknown.add('isWakeSupported');
+
+      await wake();
+
+      expect(heard, <String>['wake unavailable']);
+    });
+
+    for (final (String permission, String failure) in <(String, String)>[
+      ('denied', 'permissionDenied'),
+      ('unavailable', 'unavailable'),
+      ('interrupted', 'interrupted'),
+    ]) {
+      testListen('fails with $failure when prepare answers $permission', (
+        _,
+      ) async {
+        phone.permission = permission;
+
+        await wake();
+
+        expect(heard, <String>['wake $failure']);
+        expect(phone.wakes, isEmpty);
+      });
+    }
+
+    for (final String code in <String>['unavailable', 'error']) {
+      testListen('maps the error $code of the phone as a listen does', (
+        _,
+      ) async {
+        phone
+          ..broken = 'wake'
+          ..errorCode = code;
+
+        await wake();
+
+        expect(heard, <String>[
+          code == 'unavailable' ? 'wake unavailable' : 'wake interrupted',
+        ]);
+      });
+    }
   });
 
   group('permission', () {
