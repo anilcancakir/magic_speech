@@ -91,7 +91,10 @@ class FakeSpeech implements SpeechRecogniser {
   }
 
   @override
-  Future<void> stop() async => _stopCount++;
+  Future<void> stop() async {
+    _stopCount++;
+    _listen?.isStopped = true;
+  }
 
   @override
   Future<void> cancel() async {
@@ -109,34 +112,50 @@ class FakeSpeech implements SpeechRecogniser {
   // Playing a listen
   // ---------------------------------------------------------------------------
 
-  /// Plays [words] as everything heard so far. Final words end the listen, so
-  /// `onDone` follows them.
+  /// Plays [words] as everything heard so far. Empty words and the same words
+  /// once more are silence, which the app does not hear about. Final words end
+  /// the listen as [finish] does.
   ///
   /// Throws a [StateError] when no listen is running.
   void hear(String words, {bool isFinal = false}) {
     final _FakeListen listen = _running('hear');
-    listen.onWords(words, isFinal);
+    final bool isNew = words.isNotEmpty && words != listen.words;
+    if (isNew) listen.words = words;
+    if (isFinal) return finish();
 
-    // The app may have cancelled from its callback.
-    if (isFinal && identical(_listen, listen)) finish();
+    if (isNew) listen.onWords(words, false);
   }
 
   /// Ends the listen with [failure].
   ///
   /// Throws a [StateError] when no listen is running.
-  void fail(SpeechFailure failure) {
-    final _FakeListen listen = _running('fail');
-    _listen = null;
-    listen.onFailure(failure);
-  }
+  void fail(SpeechFailure failure) => _end(_running('fail'), failure);
 
-  /// Ends the listen with no final words.
+  /// Closes the microphone: the words so far become the final ones, then
+  /// `onDone` follows. Without any the listen fails with
+  /// [SpeechFailure.nothingHeard], unless the app called `Speech.stop`.
   ///
   /// Throws a [StateError] when no listen is running.
   void finish() {
     final _FakeListen listen = _running('finish');
+    if (listen.words.isEmpty) {
+      return _end(listen, listen.isStopped ? null : SpeechFailure.nothingHeard);
+    }
+
+    try {
+      listen.onWords(listen.words, true);
+    } finally {
+      _end(listen, null);
+    }
+  }
+
+  void _end(_FakeListen listen, SpeechFailure? failure) {
+    // The app may have left it from its last onWords.
+    if (!identical(_listen, listen)) return;
+
+    // Cleared first, so that the callback can start the next listen.
     _listen = null;
-    listen.onDone();
+    failure == null ? listen.onDone() : listen.onFailure(failure);
   }
 
   _FakeListen _running(String action) {
@@ -192,9 +211,15 @@ class FakeSpeech implements SpeechRecogniser {
 }
 
 class _FakeListen {
-  const _FakeListen(this.onWords, this.onFailure, this.onDone);
+  _FakeListen(this.onWords, this.onFailure, this.onDone);
 
   final SpeechWordsListener onWords;
   final void Function(SpeechFailure failure) onFailure;
   final void Function() onDone;
+
+  /// Everything heard so far.
+  String words = '';
+
+  /// Whether the app asked for the end, so that silence is no failure.
+  bool isStopped = false;
 }

@@ -7,12 +7,15 @@ void main() {
   Future<void> listen({
     String name = 'first',
     String localeId = 'tr_TR',
+    void Function(String words, bool isFinal)? onWords,
     void Function()? onDone,
   }) {
     return Speech.listen(
       localeId: localeId,
-      onWords: (String words, bool isFinal) =>
-          heard.add('$name $words${isFinal ? ' (final)' : ''}'),
+      onWords:
+          onWords ??
+          (String words, bool isFinal) =>
+              heard.add('$name $words${isFinal ? ' (final)' : ''}'),
       onFailure: (SpeechFailure failure) => heard.add('$name ${failure.name}'),
       onDone: onDone ?? () => heard.add('$name done'),
     );
@@ -67,15 +70,88 @@ void main() {
     expect(fake.isListening, isFalse);
   });
 
-  test('fail and finish end the listen', () async {
+  test('fail ends the listen', () async {
     final FakeSpeech fake = Speech.fake();
 
     await listen();
-    fake.fail(SpeechFailure.nothingHeard);
-    await listen(name: 'second');
-    fake.finish();
+    fake.fail(SpeechFailure.permissionDenied);
 
-    expect(heard, <String>['first nothingHeard', 'second done']);
+    expect(heard, <String>['first permissionDenied']);
+    expect(fake.isListening, isFalse);
+  });
+
+  group('finish, as on the phone,', () {
+    test('makes the words so far final', () async {
+      final FakeSpeech fake = Speech.fake();
+      await listen();
+      fake.hear('hello');
+      fake.finish();
+
+      expect(heard, <String>[
+        'first hello',
+        'first hello (final)',
+        'first done',
+      ]);
+      expect(fake.isListening, isFalse);
+    });
+
+    test('fails with nothingHeard without a word', () async {
+      final FakeSpeech fake = Speech.fake();
+      await listen();
+      fake.finish();
+
+      expect(heard, <String>['first nothingHeard']);
+      expect(fake.isListening, isFalse);
+    });
+
+    test('is no failure without a word after a stop', () async {
+      final FakeSpeech fake = Speech.fake();
+      await listen();
+      await Speech.stop();
+      fake.finish();
+
+      expect(heard, <String>['first done']);
+    });
+
+    test('leaves out onDone after a cancel from the final words', () async {
+      final FakeSpeech fake = Speech.fake();
+      await listen(
+        onWords: (_, bool isFinal) {
+          if (isFinal) Speech.cancel();
+        },
+      );
+      fake.hear('hello');
+      fake.finish();
+
+      expect(heard, isEmpty);
+    });
+  });
+
+  test(
+    'hear reports only new words and keeps them past an empty end',
+    () async {
+      final FakeSpeech fake = Speech.fake();
+      await listen();
+      fake.hear('hello');
+      fake.hear('hello');
+      fake.hear('');
+      fake.hear('', isFinal: true);
+
+      expect(heard, <String>[
+        'first hello',
+        'first hello (final)',
+        'first done',
+      ]);
+    },
+  );
+
+  test('a listen ends even when the app throws on the final words', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen(onWords: (_, _) => throw StateError('in the app'));
+
+    expect(() => fake.hear('hello', isFinal: true), throwsStateError);
+
+    expect(heard, <String>['first done']);
     expect(fake.isListening, isFalse);
   });
 
