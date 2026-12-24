@@ -4,17 +4,19 @@ import Foundation
 ///
 /// After a pause the recogniser may drop the phrase before it and start over,
 /// so a result is either the current phrase, revised, or the start of the next.
-/// It works on plain values, so `test/ios/main.swift` tests it without a phone.
+/// It works on plain values, so `test/darwin/main.swift` tests it without a phone.
 struct Transcript {
-  /// Whether this iOS version marks the result that closes a phrase. Where it
+  /// Whether this system marks the result that closes a phrase. Where it
   /// does not, a phrase that starts over is told from its text.
   private let marksPhrases: Bool
 
   private var earlier: [String] = []
-  private var phrase = ""
-  private var isClosed = false
 
-  /// Where the closed phrase ends in the audio, in seconds, if iOS said so.
+  /// The current phrase, or the last one when that is closed.
+  private(set) var phrase = ""
+  private(set) var isClosed = false
+
+  /// Where the closed phrase ends in the audio, in seconds, if the system said so.
   private var closedUntil: TimeInterval?
 
   init(marksPhrases: Bool) {
@@ -24,15 +26,22 @@ struct Transcript {
   var words: String { (earlier + [phrase]).filter { !$0.isEmpty }.joined(separator: " ") }
 
   /// Adds the `text` of one result. `time` is its place in the audio, nil when
-  /// iOS did not say, as in most partial results.
-  mutating func add(_ text: String, at time: ClosedRange<TimeInterval>?, closesPhrase: Bool) {
+  /// the system did not say, as in most partial results. Answers whether it
+  /// starts a phrase after another one instead of revising it.
+  @discardableResult
+  mutating func add(
+    _ text: String, at time: ClosedRange<TimeInterval>?, closesPhrase: Bool
+  ) -> Bool {
     // The final result may be empty when the last phrase was closed before it.
-    guard !text.isEmpty else { return }
+    guard !text.isEmpty else { return false }
 
-    if startsNewPhrase(text, at: time, closesPhrase: closesPhrase) { earlier.append(phrase) }
+    let isNew = startsNewPhrase(text, at: time, closesPhrase: closesPhrase)
+    if isNew { earlier.append(phrase) }
     phrase = text
     isClosed = closesPhrase
     closedUntil = closesPhrase ? time?.upperBound : nil
+
+    return isNew
   }
 
   private func startsNewPhrase(

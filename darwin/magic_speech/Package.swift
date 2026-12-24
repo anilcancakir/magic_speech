@@ -5,7 +5,8 @@ import PackageDescription
 let package = Package(
   name: "magic_speech",
   platforms: [
-    .iOS("15.0")
+    .iOS("15.0"),
+    .macOS("12.0"),
   ],
   products: [
     .library(name: "magic-speech", targets: ["magic_speech"])

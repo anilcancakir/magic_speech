@@ -13,4 +13,4 @@ The report stays confidential until a fix is ready. Include the affected version
 
 ## Scope
 
-This policy covers the `magic_speech` package: the `Speech` facade and the Android and iOS code that keeps a listen on the device. A way to make `Speech.listen` send audio off the phone, keep the microphone open after a listen ended, or write the words to a log is a vulnerability here. Issues in the Flutter SDK belong to its maintainers.
+This policy covers the `magic_speech` package: the `Speech` facade and the Android, iOS and macOS code that keeps a listen and a wake on the device. A way to make `Speech.listen` or `Speech.wake` send audio off the device, keep the microphone open after a listen ended or a wake was paused or ended, hand the app what was said while a wake waited beyond the phrase that lit and its command, or write words to a log is a vulnerability here. Issues in the Flutter SDK belong to its maintainers.

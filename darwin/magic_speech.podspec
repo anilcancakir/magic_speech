@@ -1,9 +1,9 @@
 Pod::Spec.new do |s|
   s.name             = 'magic_speech'
   s.version          = '1.0.0'
-  s.summary          = 'On-device speech to text for Flutter: the iOS recogniser, held to the device.'
+  s.summary          = 'On-device speech to text for Flutter: the iOS and macOS recogniser, held to the device.'
   s.description      = <<-DESC
-Opens the microphone with SFSpeechRecognizer only for a locale iOS recognises on the device itself.
+Opens the microphone with SFSpeechRecognizer only for a locale the system recognises on the device itself.
                        DESC
   s.homepage         = 'https://anilcancakir.com/magic/speech'
   s.license          = { :file => '../LICENSE' }
@@ -12,9 +12,11 @@ Opens the microphone with SFSpeechRecognizer only for a locale iOS recognises on
   s.source           = { :path => '.' }
   s.source_files     = 'magic_speech/Sources/magic_speech/**/*'
 
-  s.dependency 'Flutter'
+  s.ios.dependency 'Flutter'
+  s.osx.dependency 'FlutterMacOS'
 
-  s.platform = :ios, '15.0'
+  s.ios.deployment_target = '15.0'
+  s.osx.deployment_target = '12.0'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.swift_version = '5.0'
 end

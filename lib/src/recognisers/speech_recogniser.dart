@@ -1,5 +1,9 @@
 import '../speech_failure.dart';
+import '../speech_options.dart';
 import '../speech_permission.dart';
+import '../wake/wake_handlers.dart';
+import '../wake/wake_listen.dart';
+import '../wake/wake_request.dart';
 
 /// Receives the words of one listen.
 ///
@@ -16,16 +20,26 @@ abstract interface class SpeechRecogniser {
 
   Future<SpeechPermission> prepare();
 
+  /// [options] come resolved: every field but
+  /// [SpeechOptions.maskOffensiveWords] is set.
   Future<void> listen({
     required String localeId,
+    required SpeechOptions options,
     required SpeechWordsListener onWords,
     required void Function(SpeechFailure failure) onFailure,
     required void Function() onDone,
-    required Duration listenFor,
-    required Duration pauseFor,
+    void Function()? onOpen,
+    void Function(double level)? onLevel,
   });
 
   Future<void> stop();
 
   Future<void> cancel();
+
+  Future<bool> isWakeSupported(String localeId);
+
+  Future<WakeListen> wake({
+    required WakeRequest request,
+    required WakeHandlers handlers,
+  });
 }

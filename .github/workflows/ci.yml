@@ -58,17 +58,28 @@ jobs:
           - platform: ios
             os: macos-latest
             build: flutter build ios --debug --no-codesign
+          - platform: macos
+            os: macos-latest
+            build: flutter build macos --debug
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Test the iOS transcript
+      - name: Test the Apple half's transcript, silence gate, audio feed and wake rounds
         if: matrix.platform == 'ios'
+        env:
+          SOURCES: darwin/magic_speech/Sources/magic_speech
         run: |
-          swiftc ios/magic_speech/Sources/magic_speech/Transcript.swift test/ios/main.swift -o "$RUNNER_TEMP/transcript"
+          swiftc "$SOURCES/Transcript.swift" test/darwin/main.swift -o "$RUNNER_TEMP/transcript"
           "$RUNNER_TEMP/transcript"
+          swiftc "$SOURCES/LevelMeter.swift" "$SOURCES/SilenceGate.swift" test/darwin/levels/main.swift -o "$RUNNER_TEMP/levels"
+          "$RUNNER_TEMP/levels"
+          swiftc "$SOURCES/AudioFeed.swift" test/darwin/feed/main.swift -o "$RUNNER_TEMP/feed"
+          "$RUNNER_TEMP/feed"
+          swiftc "$SOURCES/LevelMeter.swift" "$SOURCES/SilenceGate.swift" "$SOURCES/Transcript.swift" "$SOURCES/RoundClock.swift" "$SOURCES/RoundText.swift" test/darwin/rounds/main.swift -o "$RUNNER_TEMP/rounds"
+          "$RUNNER_TEMP/rounds"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -89,12 +100,20 @@ jobs:
         working-directory: ${{ runner.temp }}/app
         run: ${{ matrix.build }}
 
+      - name: Test the Android half's silence gate, levels, words and refusals
+        if: matrix.platform == 'android'
+        working-directory: ${{ runner.temp }}/app/android
+        run: ./gradlew :magic_speech:testDebugUnitTest
+
       # The build above took the package from Package.swift. Its output goes
       # first, so that nothing it compiled hides a mistake in the podspec.
+      # `magic` brings `app_settings`, which has no podspec from 8.0.0 on, so an
+      # app that uses CocoaPods pins the version before.
       - name: Build it through CocoaPods
-        if: matrix.platform == 'ios'
+        if: matrix.platform != 'android'
         working-directory: ${{ runner.temp }}/app
         run: |
           flutter config --no-enable-swift-package-manager
+          flutter pub add 'app_settings:^7.0.0'
           rm -rf build
           ${{ matrix.build }}

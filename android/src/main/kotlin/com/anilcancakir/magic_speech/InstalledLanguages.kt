@@ -9,11 +9,22 @@ import android.os.Looper
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import java.util.Locale
 
 /** How long the recogniser may take to list its languages. */
 private const val ANSWER_WITHIN_MS = 2000L
+
+/** What the recogniser says about one language. */
+internal enum class Installed {
+    YES,
+    NO,
+
+    /** It does not list its languages. */
+    UNTOLD,
+
+    /** It did not answer in time, as a cold one on a busy phone. */
+    LATE,
+}
 
 /**
  * Asks the on-device recogniser once which languages are installed, which it
@@ -23,20 +34,17 @@ private const val ANSWER_WITHIN_MS = 2000L
 internal class InstalledLanguages(
     private val context: Context,
 ) : RecognitionSupportCallback {
-    private val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+    private val recognizer = OnDeviceRecognizers.create(context)
     private val main = Handler(Looper.getMainLooper())
-    private val giveUp = Runnable { answer(true) }
+    private val giveUp = Runnable { answer(Installed.LATE) }
 
     private lateinit var wanted: Locale
-    private var onAnswer: ((Boolean) -> Unit)? = null
+    private var onAnswer: ((Installed) -> Unit)? = null
 
-    /**
-     * Answers whether [languageTag] is installed, or true when the recogniser
-     * does not tell: the phone has one, and the listen finds out the rest.
-     */
+    /** Answers whether [languageTag] is installed. */
     fun include(
         languageTag: String,
-        onAnswer: (Boolean) -> Unit,
+        onAnswer: (Installed) -> Unit,
     ) {
         wanted = Locale.forLanguageTag(languageTag)
         this.onAnswer = onAnswer
@@ -57,17 +65,26 @@ internal class InstalledLanguages(
                 support.supportedOnDeviceLanguages.isEmpty() &&
                 support.pendingOnDeviceLanguages.isEmpty()
 
-        answer(toldNothing || installed.any { covers(Locale.forLanguageTag(it.replace('_', '-'))) })
+        answer(
+            when {
+                toldNothing -> Installed.UNTOLD
+                installed.any { covers(Locale.forLanguageTag(tagOf(it))) } -> Installed.YES
+                else -> Installed.NO
+            },
+        )
     }
 
-    override fun onError(error: Int) = answer(true)
+    override fun onError(error: Int) = answer(Installed.UNTOLD)
 
-    private fun answer(isInstalled: Boolean) {
+    private fun answer(installed: Installed) {
         val respond = onAnswer ?: return
         onAnswer = null
         main.removeCallbacks(giveUp)
-        recognizer.destroy()
-        respond(isInstalled)
+        // An answer says that it is connected. Checks that follow each other
+        // closely would keep every recogniser before it otherwise.
+        if (installed != Installed.LATE) OnDeviceRecognizers.destroyIdle()
+        OnDeviceRecognizers.giveBack(recognizer)
+        respond(installed)
     }
 
     private fun covers(installed: Locale): Boolean =

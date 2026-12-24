@@ -9,9 +9,15 @@ void main() {
     String localeId = 'tr_TR',
     void Function(String words, bool isFinal)? onWords,
     void Function()? onDone,
+    void Function()? onOpen,
+    void Function(double level)? onLevel,
+    SpeechOptions? options,
   }) {
     return Speech.listen(
       localeId: localeId,
+      onOpen: onOpen,
+      onLevel: onLevel,
+      options: options,
       onWords:
           onWords ??
           (String words, bool isFinal) =>
@@ -23,7 +29,68 @@ void main() {
 
   setUp(() => heard = <String>[]);
 
-  tearDown(Speech.unfake);
+  tearDown(() {
+    Speech.unfake();
+    Speech.defaults = const SpeechOptions();
+  });
+
+  test('records the resolved options of every listen, oldest first', () async {
+    final FakeSpeech fake = Speech.fake(supported: false);
+    Speech.defaults = const SpeechOptions(punctuation: true);
+
+    await listen();
+    fake.supported = true;
+    await listen(options: const SpeechOptions(hints: <String>['magic']));
+
+    expect(fake.listenedOptions, <SpeechOptions>[
+      SpeechOptions.builtIn.copyWith(punctuation: true),
+      SpeechOptions.builtIn.copyWith(
+        punctuation: true,
+        hints: <String>['magic'],
+      ),
+    ]);
+  });
+
+  test('onOpen runs when a listen starts', () async {
+    final FakeSpeech fake = Speech.fake();
+
+    await listen(onOpen: () => heard.add('open'));
+    fake.hear('hello');
+
+    expect(heard, <String>['open', 'first hello']);
+  });
+
+  test('onOpen does not run for a refused listen', () async {
+    Speech.fake(permission: SpeechPermission.denied);
+
+    await listen(onOpen: () => heard.add('open'));
+
+    expect(heard, <String>['first permissionDenied']);
+  });
+
+  test('level plays a level until the listen ends', () async {
+    final FakeSpeech fake = Speech.fake();
+    expect(() => fake.level(0.5), throwsStateError);
+
+    await listen(onLevel: (double level) => heard.add('level $level'));
+    fake.level(0.25);
+    await Speech.stop();
+    fake.level(0.5);
+    fake.finish();
+
+    expect(heard, <String>['level 0.25', 'level 0.5', 'first done']);
+    expect(() => fake.level(0.75), throwsStateError);
+  });
+
+  test('level without an onLevel is nothing', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+
+    fake.level(1);
+
+    expect(heard, isEmpty);
+    expect(fake.isListening, isTrue);
+  });
 
   test('answers support, permission and prepare as told', () async {
     final FakeSpeech fake = Speech.fake();
@@ -236,8 +303,235 @@ void main() {
     ]);
   });
 
+  test('a cancel while a wake makes way ends the listen', () async {
+    final FakeSpeech fake = Speech.fake();
+    final WakeListen wake = await Speech.wake(
+      phrases: <String>['Hey Nova'],
+      localeId: 'en_US',
+      onWake: (_) {},
+      onCommand: (_) {},
+      onFailure: (_) {},
+    );
+    void cancelOnce() {
+      wake.state.removeListener(cancelOnce);
+      Speech.cancel();
+    }
+
+    wake.state.addListener(cancelOnce);
+    await listen(onOpen: () => heard.add('open'));
+
+    expect(fake.isListening, isFalse);
+    expect(heard, isEmpty);
+  });
+
+  group('a wake', () {
+    Future<WakeListen> wake({
+      List<String> phrases = const <String>['Hey Kalem'],
+      WakeOptions options = const WakeOptions(),
+      SpeechOptions? speech,
+    }) {
+      return Speech.wake(
+        phrases: phrases,
+        localeId: 'tr_TR',
+        options: options,
+        speech: speech,
+        onWake: (WakeMatch match) => heard.add('wake ${match.phrase}'),
+        onWords: (String words) => heard.add('words $words'),
+        onCommand: (WakeCommand command) =>
+            heard.add('command ${command.words}'),
+        onDismiss: () => heard.add('dismiss'),
+        onFailure: (SpeechFailure failure) => heard.add(failure.name),
+      );
+    }
+
+    testWidgets('is played through the rules of the phone', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpeech fake = Speech.fake();
+      final WakeListen listening = await wake();
+      expect(listening.state.value, WakeState.waiting);
+
+      fake.hearWake('Hey kal');
+      expect(listening.state.value, WakeState.woken);
+      fake.hearWake('Hey Kalem ışıkları');
+      fake.hearWake('Hey Kalem ışıkları kapat', closes: true);
+      fake.hearWake('lütfen', isFinal: true);
+      expect(heard, <String>[
+        'wake Hey Kalem',
+        'words ışıkları',
+        'words ışıkları kapat',
+        'words ışıkları kapat lütfen',
+        'command ışıkları kapat lütfen',
+      ]);
+
+      heard.clear();
+      fake.hearWake('Hey Kalem');
+      fake.hearWake('Tamam geliyorum her kalem', isFinal: true);
+      expect(heard, <String>['wake Hey Kalem', 'dismiss']);
+      await listening.stop();
+    });
+
+    testWidgets('waits for a command as on the phone', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpeech fake = Speech.fake();
+      final WakeListen listening = await wake();
+
+      for (final bool isFinal in <bool>[true, false]) {
+        heard.clear();
+        fake.hearWake('Hey Kalem', closes: true, isFinal: isFinal);
+        await tester.pump(const Duration(seconds: 4));
+        expect(heard, <String>['wake Hey Kalem', 'command ']);
+      }
+
+      heard.clear();
+      fake.hearWake('Hey Kalem sil', isFinal: true);
+      expect(heard.last, 'command sil');
+      await listening.stop();
+    });
+
+    testWidgets('answers the final text when commandFor cuts the command', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpeech fake = Speech.fake();
+      final WakeListen listening = await wake(
+        options: const WakeOptions(commandFor: Duration(seconds: 2)),
+      );
+      fake.hearWake('Hey Kalem bir');
+      await tester.pump(const Duration(seconds: 2));
+      expect(heard.last, 'command bir');
+
+      fake.hearWake('Hey Kalem iki', isFinal: true);
+      expect(heard.last, 'command iki');
+      await listening.stop();
+    });
+
+    testWidgets('gives the microphone to a listen and takes it back', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpeech fake = Speech.fake();
+      final WakeListen listening = await wake();
+
+      for (final void Function() end in <void Function()>[
+        () => fake.hear('hello', isFinal: true),
+        () => fake.fail(SpeechFailure.interrupted),
+        Speech.cancel,
+      ]) {
+        await listen();
+        expect(listening.state.value, WakeState.paused);
+        expect(() => fake.hearWake('Hey Kalem'), throwsStateError);
+
+        end();
+        await tester.pump();
+        expect(listening.state.value, WakeState.waiting);
+      }
+
+      await listen(onDone: listen);
+      fake.hear('hello', isFinal: true);
+      await tester.pump();
+      expect(listening.state.value, WakeState.paused);
+      await Speech.cancel();
+      await listening.stop();
+    });
+
+    testWidgets('takes the microphone back after a refused listen', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpeech fake = Speech.fake();
+      final WakeListen listening = await wake();
+      fake.supported = false;
+      await listen();
+      await tester.pump();
+
+      expect(heard, <String>['first unavailable']);
+      expect(listening.state.value, WakeState.waiting);
+      await listening.stop();
+    });
+
+    testWidgets('started during a listen waits for its end', (
+      WidgetTester tester,
+    ) async {
+      Speech.fake();
+      await listen();
+      final WakeListen listening = await wake();
+      expect(listening.state.value, WakeState.paused);
+
+      await Speech.cancel();
+      await tester.pump();
+      expect(listening.state.value, WakeState.waiting);
+      await listening.stop();
+    });
+
+    testWidgets('ends when a second one starts', (WidgetTester tester) async {
+      final FakeSpeech fake = Speech.fake();
+      final WakeListen first = await wake();
+      final WakeListen second = await wake(phrases: <String>['Hey Defter']);
+      fake.hearWake('Hey Kalem', isFinal: true);
+
+      expect(first.state.value, WakeState.ended);
+      expect(second.state.value, WakeState.waiting);
+      expect(heard, isEmpty);
+      await second.stop();
+    });
+
+    testWidgets('fails as told', (WidgetTester tester) async {
+      final FakeSpeech fake = Speech.fake(wakeSupported: false);
+      expect(await Speech.isWakeSupported('tr_TR'), isFalse);
+      expect(await Speech.isSupported('tr_TR'), isTrue);
+      expect((await wake()).state.value, WakeState.ended);
+
+      fake
+        ..wakeSupported = true
+        ..permission = SpeechPermission.denied;
+      expect(await Speech.isWakeSupported('tr_TR'), isTrue);
+      await wake();
+
+      expect(heard, <String>['unavailable', 'permissionDenied']);
+      expect(() => fake.hearWake('Hey Kalem'), throwsStateError);
+    });
+
+    testWidgets('is recorded with its resolved options', (
+      WidgetTester tester,
+    ) async {
+      final FakeSpeech fake = Speech.fake(wakeSupported: false);
+      Speech.defaults = const SpeechOptions(punctuation: true);
+      const WakeOptions options = WakeOptions(strict: true);
+      await wake(options: options, speech: const SpeechOptions(haptics: true));
+
+      final WakeRequest request = fake.wakeRequests.single;
+      expect(request.phrases, <String>['Hey Kalem']);
+      expect(request.localeId, 'tr_TR');
+      expect(request.options, options);
+      expect(
+        request.speech,
+        SpeechOptions.builtIn.copyWith(punctuation: true, haptics: true),
+      );
+    });
+
+    test('hearWake without one is an error of the test', () {
+      expect(() => Speech.fake().hearWake('Hey Kalem'), throwsStateError);
+    });
+  });
+
   group('assertions', () {
     final Matcher fails = throwsA(isA<AssertionError>());
+
+    testWidgets('assertWakeListened', (WidgetTester tester) async {
+      final FakeSpeech fake = Speech.fake();
+      expect(() => fake.assertWakeListened('Hey Kalem'), fails);
+
+      final WakeListen listening = await Speech.wake(
+        phrases: <String>['Hey Kalem', 'Hey Defter'],
+        localeId: 'tr_TR',
+        onWake: (_) {},
+        onCommand: (_) {},
+        onFailure: (_) {},
+      );
+
+      fake.assertWakeListened('Hey Defter');
+      expect(() => fake.assertWakeListened('Hey Kitap'), fails);
+      await listening.stop();
+    });
 
     test('assertPrepared', () async {
       final FakeSpeech fake = Speech.fake();

@@ -7,7 +7,8 @@ body:
       value: |
         Thanks for reporting. A bug is easier to fix when it names the phone, the
         locale and the call that was wrong: `Speech.isSupported`, `Speech.prepare`,
-        `Speech.listen`, `Speech.stop` or `Speech.cancel`.
+        `Speech.listen`, `Speech.stop`, `Speech.cancel`, `Speech.isWakeSupported`
+        or `Speech.wake`.
 
   - type: textarea
     id: description
@@ -44,6 +45,7 @@ body:
       options:
         - Android
         - iOS
+        - macOS
     validations:
       required: true
 
