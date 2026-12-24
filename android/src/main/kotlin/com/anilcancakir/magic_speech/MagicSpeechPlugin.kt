@@ -102,7 +102,7 @@ class MagicSpeechPlugin :
         }
 
         // One that does not tell is asked by the listen itself.
-        InstalledLanguages(context).include(languageTag) { result.success(it ?: true) }
+        InstalledLanguages(context).include(languageTag) { result.success(it != Installed.NO) }
     }
 
     /** Whether a recogniser of this phone can listen to audio of the plugin. */
@@ -118,7 +118,10 @@ class MagicSpeechPlugin :
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !canWake()) return result.success(false)
 
-        InstalledLanguages(context).include(languageTag) { result.success(it == true) }
+        // A late one only needs more time, and the wake names a missing language.
+        InstalledLanguages(context).include(languageTag) {
+            result.success(it == Installed.YES || it == Installed.LATE)
+        }
     }
 
     /** Answers [result] once the microphone is open, or behind the end. */

@@ -43,7 +43,7 @@ internal class Wake(
     private val context: Context,
     override val id: Long,
     private val settings: SpeechSettings,
-    silenceMs: Long,
+    private val silenceMs: Long,
     input: AudioInput,
     private val report: Report,
 ) : OpenMicrophone {
@@ -73,7 +73,6 @@ internal class Wake(
             onLost = { main.post { end(null) } },
         )
 
-    private val silence = silenceMs / 1000.0
     private val gate = SilenceGate()
     private val meter = LevelMeter()
     private val refusals = Refusals()
@@ -187,24 +186,14 @@ internal class Wake(
         if (stretch != null && settings.levels) report.level(LevelMeter.shareOf(stretch.decibels))
 
         val round = round ?: return
-        if (gate.answer == SilenceGate.Answer.Speaking) round.isSpoken = true
+        val now = SystemClock.uptimeMillis()
+        if (gate.answer == SilenceGate.Answer.Speaking) round.said.hearVoice(now)
         when {
             round.isFinishing -> Unit
-            isCommand -> if (isSaid(round)) round.finish()
+            isCommand -> if (round.said.isReached(gate.answer, now)) round.finish()
             isDue(round) -> replace(round)
         }
     }
-
-    /** Whether something was said in [round] and a silence came after it. */
-    private fun isSaid(round: Round): Boolean =
-        when (val answer = gate.answer) {
-            SilenceGate.Answer.Speaking -> false
-            is SilenceGate.Answer.Quiet ->
-                (round.isSpoken || round.wordsAt != null) && answer.seconds >= silence
-            // The words tell what the loudness cannot.
-            SilenceGate.Answer.CannotTell ->
-                round.wordsAt?.let { SystemClock.uptimeMillis() - it >= 2000 * silence } ?: false
-        }
 
     private fun isDue(round: Round): Boolean {
         val quiet = gate.answer as? SilenceGate.Answer.Quiet
@@ -248,12 +237,7 @@ internal class Wake(
         var open = ""
             private set
 
-        /** When the last new word came. */
-        var wordsAt: Long? = null
-            private set
-
-        /** Whether the loudness told a voice. */
-        var isSpoken = false
+        val said = CommandEnd(silenceMs)
 
         /** Whether the audio has ended and only the last words are awaited. */
         var isFinishing = false
@@ -320,9 +304,12 @@ internal class Wake(
             // The recogniser closes the silence behind a phrase as well.
             if (heard.words.isEmpty() && open.isEmpty()) return
 
-            if (heard.words.isNotEmpty() && heard.words != open) wordsAt = SystemClock.uptimeMillis()
-            open = if (heard.closes) "" else heard.words
-            report.phrase(number, heard.words, heard.closes, isFinal = false)
+            if (heard.words.isNotEmpty() && heard.words != open) said.hearWords(SystemClock.uptimeMillis())
+
+            // A phrase may close without its words, which takes nothing away.
+            val words = if (heard.closes) heard.words.ifEmpty { open } else heard.words
+            open = if (heard.closes) "" else words
+            report.phrase(number, words, heard.closes, isFinal = false)
         }
     }
 

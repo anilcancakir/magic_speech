@@ -14,6 +14,18 @@ import java.util.Locale
 /** How long the recogniser may take to list its languages. */
 private const val ANSWER_WITHIN_MS = 2000L
 
+/** What the recogniser says about one language. */
+internal enum class Installed {
+    YES,
+    NO,
+
+    /** It does not list its languages. */
+    UNTOLD,
+
+    /** It did not answer in time, as a cold one on a busy phone. */
+    LATE,
+}
+
 /**
  * Asks the on-device recogniser once which languages are installed, which it
  * can say on Android 13 and later.
@@ -24,18 +36,15 @@ internal class InstalledLanguages(
 ) : RecognitionSupportCallback {
     private val recognizer = OnDeviceRecognizers.create(context)
     private val main = Handler(Looper.getMainLooper())
-    private val giveUp = Runnable { answer(null) }
+    private val giveUp = Runnable { answer(Installed.LATE) }
 
     private lateinit var wanted: Locale
-    private var onAnswer: ((Boolean?) -> Unit)? = null
+    private var onAnswer: ((Installed) -> Unit)? = null
 
-    /**
-     * Answers whether [languageTag] is installed, or null when the recogniser
-     * does not tell.
-     */
+    /** Answers whether [languageTag] is installed. */
     fun include(
         languageTag: String,
-        onAnswer: (Boolean?) -> Unit,
+        onAnswer: (Installed) -> Unit,
     ) {
         wanted = Locale.forLanguageTag(languageTag)
         this.onAnswer = onAnswer
@@ -56,17 +65,23 @@ internal class InstalledLanguages(
                 support.supportedOnDeviceLanguages.isEmpty() &&
                 support.pendingOnDeviceLanguages.isEmpty()
 
-        answer(if (toldNothing) null else installed.any { covers(Locale.forLanguageTag(tagOf(it))) })
+        answer(
+            when {
+                toldNothing -> Installed.UNTOLD
+                installed.any { covers(Locale.forLanguageTag(tagOf(it))) } -> Installed.YES
+                else -> Installed.NO
+            },
+        )
     }
 
-    override fun onError(error: Int) = answer(null)
+    override fun onError(error: Int) = answer(Installed.UNTOLD)
 
-    private fun answer(isInstalled: Boolean?) {
+    private fun answer(installed: Installed) {
         val respond = onAnswer ?: return
         onAnswer = null
         main.removeCallbacks(giveUp)
         OnDeviceRecognizers.giveBack(recognizer)
-        respond(isInstalled)
+        respond(installed)
     }
 
     private fun covers(installed: Locale): Boolean =
