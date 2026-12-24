@@ -1,6 +1,6 @@
 # Magic Speech Plugin
 
-On-device speech to text for dictation in Flutter apps on Android and iOS: the `Speech` facade over the package's own small native recognisers, which never use a network one, and `FakeSpeech` for tests. The package does not depend on `magic` or on another speech package.
+On-device speech to text for dictation in Flutter apps on Android and iOS: the `Speech` facade over the package's own small native recognisers, which never use a network one, and `FakeSpeech` for tests. It depends on `magic` for `MagicPlatform.isTvOS` only, so it needs no provider and no Magic boot, and on no other speech package.
 
 **Version:** 1.0.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0
 
@@ -78,6 +78,7 @@ Every feature, fix, or refactor goes through red-green-refactor: write a failing
 
 - `test/support/fake_speech_platform.dart` stands in for both native halves on the `magic_speech` channel: it answers the calls, holds an answer back with `gates`, fails with `broken`, and reports `words` and `end` with any id
 - `kIsWeb` is a constant, so a test of the web passes `DeviceRecogniser(isWeb: true)`
+- A test of tvOS sets `MagicPlatform.debugTvOSOverride` and resets it in the teardown
 - A listen runs timers, so test it in `testWidgets` and move time with `pump`; reset `debugDefaultTargetPlatformOverride` inside the body
 - Tests mirror `lib/src/` in `test/`; `test/cli/` asserts the CLI tree imports no UI toolkit and not the runtime barrel
 
@@ -86,6 +87,7 @@ Every feature, fix, or refactor goes through red-green-refactor: write a failing
 | Mistake | Fix |
 |---------|-----|
 | Calling `SpeechRecognizer.createSpeechRecognizer` on Android | It may be a network recogniser. Only `createOnDeviceSpeechRecognizer`, API 31 and later |
+| Reading `defaultTargetPlatform` alone to know the phone | flutter-tvos reports an Apple TV as iOS, where the native half does not exist. Ask `MagicPlatform.isTvOS` first |
 | Checking one `SFSpeechRecognizer` and listening with another | The answer belongs to the instance. `Listen.recognizer(for:)` makes the one that is checked and used |
 | Trusting that `SFSpeechRecognizer(locale:)` speaks that locale | iOS falls back to the keyboard's language. Compare `locale.languageCode` |
 | Taking an iOS result as everything heard | iOS may start over after a pause. `Transcript` keeps the phrases before it: told by the metadata and the times of a result, and by its text before iOS 18 |

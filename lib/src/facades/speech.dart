@@ -36,8 +36,8 @@ abstract final class Speech {
   /// the phone as a whole: a missing language is then only found out by
   /// [listen], which fails with [SpeechFailure.unavailable], or with
   /// [SpeechFailure.interrupted] when the recogniser does not name the language
-  /// as the reason. Always false on the web and on every platform but Android
-  /// and iOS.
+  /// as the reason. Always false on the web, on tvOS and on every platform but
+  /// Android and iOS.
   static Future<bool> isSupported(String localeId) =>
       _recogniser.isSupported(localeId);
 

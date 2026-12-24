@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magic/magic.dart' show MagicPlatform;
 import 'package:magic_speech/src/recognisers/device_recogniser.dart';
 import 'package:magic_speech/src/speech_failure.dart';
 import 'package:magic_speech/src/speech_permission.dart';
@@ -113,6 +114,15 @@ void main() {
         await expectUnsupported();
       });
     }
+
+    // flutter-tvos reports an Apple TV as iOS, and builds no native half there.
+    test('tvOS is unsupported and opens no channel', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      MagicPlatform.debugTvOSOverride = true;
+      addTearDown(() => MagicPlatform.debugTvOSOverride = null);
+
+      await expectUnsupported();
+    });
 
     // A browser on a phone reports the phone as its platform.
     test('the web is unsupported and opens no channel', () async {
