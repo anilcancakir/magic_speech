@@ -118,6 +118,9 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   WakeMicrophone? _microphone;
   bool _hadMicrophone = false;
 
+  /// The last attempt to open one, for everybody who waits for it.
+  Future<void>? _opening;
+
   /// The oldest round whose reports still count.
   int _round = 1;
 
@@ -205,8 +208,9 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
       final Future<void>? closed = _letGo();
       _become(WakeState.paused);
       await closed;
-    } else if (_microphone == null && _reopening == null) {
-      await _open();
+    } else {
+      if (_microphone == null && _reopening == null) _opening = _open();
+      await _opening;
     }
   }
 

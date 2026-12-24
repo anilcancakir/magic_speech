@@ -72,7 +72,7 @@ void main() {
     final WakeMatcher matcher = _kalem();
 
     matcher.hear('Hey Kalem', closes: false);
-    final WakeStanding lost = matcher.hear('Her kalem', closes: false);
+    final WakeStanding lost = matcher.hear('Her zaman', closes: false);
     expect(lost.stage, WakeStage.waiting);
     expect(lost.phrase, isNull);
 
@@ -80,6 +80,22 @@ void main() {
       matcher.hear('A Kalem nerede', closes: true).stage,
       WakeStage.confirmed,
     );
+  });
+
+  test('stays lit while the name stands behind a misheard opener', () {
+    for (final bool strict in <bool>[false, true]) {
+      final WakeMatcher matcher = WakeMatcher(
+        phrases: <String>['Hey Kalem'],
+        localeId: 'tr_TR',
+        strict: strict,
+      );
+      expect(matcher.hear('Her kalem', closes: false).stage, WakeStage.waiting);
+
+      matcher.hear('Hey Kalem', closes: false);
+      final WakeStanding revised = matcher.hear('Her kalem süt', closes: false);
+      expect(revised.stage, strict ? WakeStage.waiting : WakeStage.lit);
+      expect(revised.command, strict ? isEmpty : 'süt');
+    }
   });
 
   test('follows the name when a revision moves it back', () {
@@ -245,6 +261,20 @@ void main() {
     );
   });
 
+  test('keeps the sign that a command starts with', () {
+    for (final (String words, String command) in <(String, String)>[
+      ('Hey Kalem %20 indirim ekle', '%20 indirim ekle'),
+      ('Hey Kalem, %20 indirim ekle', '%20 indirim ekle'),
+      (r'Hey Kalem $5 ekle', r'$5 ekle'),
+      ('Hey Kalem -5 derece', '-5 derece'),
+      ('Hey Kalem - süt ekle', 'süt ekle'),
+      ("Hey Kalem'e süt ekle", 'e süt ekle'),
+      ('heykalem %20 indirim ekle', '%20 indirim ekle'),
+    ]) {
+      expect(_kalem().hear(words, closes: true).command, command);
+    }
+  });
+
   test('lower-cases the dotted and dotless i by the locale', () {
     WakeStage stage(String phrase, String localeId, String words) {
       return WakeMatcher(
@@ -282,6 +312,44 @@ void main() {
     expect(later.phrase, 'Hey Kalem');
     expect(later.heard, 'lütfen');
     expect(later.command, 'Işıkları kapat lütfen');
+  });
+
+  test('takes the phrase said once more as no part of the command', () {
+    final WakeMatcher matcher = _kalem();
+    matcher.hear('Hey Kalem', closes: true);
+
+    expect(matcher.hear('Hey Kalem süt', closes: false).command, 'süt');
+    expect(matcher.hear('Her kalem süt', closes: false).command, 'süt');
+    expect(
+      matcher.hear('Her kalem süt ekle', closes: true).command,
+      'süt ekle',
+    );
+
+    // From the first word on it belongs to the command.
+    expect(
+      matcher.hear('hey kalem de yaz', closes: true).command,
+      'süt ekle hey kalem de yaz',
+    );
+  });
+
+  test('keeps the name in a command that does not start with the phrase', () {
+    for (final String command in <String>[
+      'bir kalem al',
+      'Kalem al',
+      'Not al hey kalem',
+    ]) {
+      final WakeMatcher matcher = _kalem();
+      matcher.hear('Hey Kalem', closes: true);
+
+      expect(matcher.hear(command, closes: true).command, command);
+    }
+
+    final WakeMatcher oneWord = WakeMatcher(
+      phrases: <String>['Kalem'],
+      localeId: 'tr_TR',
+    );
+    oneWord.hear('Kalem', closes: true);
+    expect(oneWord.hear('Kalem al', closes: true).command, 'Kalem al');
   });
 
   test('forgets everything on reset', () {

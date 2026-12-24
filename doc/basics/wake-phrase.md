@@ -102,6 +102,10 @@ A call runs from the phrase to its command:
 
 So show a light on `onWake`, and act only on `onCommand`. A call is recognised best after a short pause; in the middle of unbroken talk it may be missed.
 
+The recogniser may also take the phrase out of its partial texts and write it again in the closing one. Such a call is dismissed, then wakes once more and hands over the whole command, however long it is.
+
+The phrase said once more after the phrase alone is not part of the command: "Hey Nova", a pause, "Hey Nova, lights off" brings "lights off". A phrase of one word stays, since it may be the first word of the command.
+
 A call that is cut off by `pause`, by a `listen`, by leaving the app or by a microphone that closed gets neither `onCommand` nor `onDismiss`. Follow `state`, which leaves `woken` in every case.
 
 <a name="options"></a>
@@ -194,7 +198,7 @@ A microphone that closes for a passing reason, a phone call for one, opens again
 |:----------------|:-----|:-----------|
 | `permissionDenied` | The microphone or speech recognition is refused | Point to the system settings |
 | `unavailable` | This device cannot wait for the phrase, or a restriction rules speech recognition out | Hide the feature |
-| `interrupted` | The first attempt to open the microphone failed, or the recogniser broke | Offer to start it again with `Speech.wake` |
+| `interrupted` | The attempt that `Speech.wake` waits for failed, or the recogniser broke. A wake that completed paused keeps trying instead | Offer to start it again with `Speech.wake` |
 
 A wake never fails with `nothingHeard`: waiting in silence is what it does. `pause`, `resume` and `stop` may be called in any state and more than once.
 

@@ -325,9 +325,9 @@ void main() {
     ) async {
       final WakeListen listening = await wake();
       await phone.phrase('Hey Kalem');
-      await phone.phrase('Her kalem');
+      await phone.phrase('Her zaman');
       await tester.pump(const Duration(milliseconds: 200));
-      await phone.phrase('Her kalemde');
+      await phone.phrase('Her zamanki');
       await tester.pump(const Duration(milliseconds: 199));
       expect(heard, hasLength(1));
 
@@ -344,12 +344,30 @@ void main() {
     testWake('that comes back in time stays', (WidgetTester tester) async {
       await wake();
       await phone.phrase('Hey Kalem');
-      await phone.phrase('Her kalem');
+      await phone.phrase('Her zaman');
       await tester.pump(const Duration(milliseconds: 399));
       await phone.phrase('Hey Kalem');
       await tester.pump(const Duration(seconds: 2));
 
       expect(heard, <String>['wake Hey Kalem (Hey Kalem)']);
+    });
+
+    // As a recogniser on a Mac wrote it.
+    testWake('stays when only the opener is revised', (
+      WidgetTester tester,
+    ) async {
+      await wake();
+      await phone.phrase('Hey Kalem');
+      await phone.phrase('Her kalem süt');
+      await tester.pump(const Duration(seconds: 1));
+      await phone.phrase('Her kalem süt ekle', isFinal: true);
+
+      expect(heard, <String>[
+        'wake Hey Kalem (Hey Kalem)',
+        'words süt',
+        'words süt ekle',
+        'command Hey Kalem: süt ekle',
+      ]);
     });
 
     testWake('is dismissed at once when the phrase closes without it', (
@@ -523,6 +541,25 @@ void main() {
       expect(phone.wakes, hasLength(2));
       expect(phone.lastWakeId, greaterThan(first));
       expect(listening.state.value, WakeState.waiting);
+    });
+
+    testWake('a second resume waits for the microphone too', (
+      WidgetTester tester,
+    ) async {
+      final WakeListen listening = await wake();
+      await listening.pause();
+      phone.gates['wake'] = Completer<void>();
+      final Future<void> first = listening.resume();
+      bool isDone = false;
+      final Future<void> second = listening.resume().then((_) => isDone = true);
+      await phoneAnswers(tester);
+      expect(isDone, isFalse);
+
+      phone.gates['wake']!.complete();
+      await first;
+      await second;
+      expect(listening.state.value, WakeState.waiting);
+      expect(phone.wakes, hasLength(2));
     });
 
     testWake('opens after the old microphone closed', (

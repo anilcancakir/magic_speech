@@ -45,9 +45,9 @@ class WakeStanding {
 /// Finds a wake phrase in the texts of a speech recogniser.
 ///
 /// The recogniser sends growing partial texts for each spoken phrase and then
-/// closes it. A phrase lights on a partial, and only the closing text confirms
-/// it, by the word that stood where the name was. It holds no timer, so the
-/// same reports always lead to the same answers.
+/// closes it. A phrase lights on a partial, stays lit while the name stands
+/// where it was, and only the closing text confirms it, by the same rule. It
+/// holds no timer, so the same reports always lead to the same answers.
 class WakeMatcher {
   /// A matcher for [phrases] spoken in [localeId], such as `tr_TR`.
   ///
@@ -81,6 +81,9 @@ class WakeMatcher {
   }
 
   static final RegExp _word = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+  /// What is written right before a word and belongs to it, as in "%20".
+  static final RegExp _sign = RegExp(r'(?<=[\s.,;:!?…])[^\s.,;:!?…]+$');
 
   static const Set<String> _heyAsHeard = <String>{
     'hey',
@@ -129,68 +132,66 @@ class WakeMatcher {
   }
 
   WakeStanding _match(String text, {required bool closes}) {
-    final List<_Word> found = <_Word>[
-      for (final _Word word in _wordsOf(text)) ..._apart(word),
-    ];
-    final ({_Spelling spelling, int place})? light = _lightIn(found);
-    if (light != null) {
-      _lit = (place: light.place, phrase: light.spelling.phrase);
+    final List<_Word> found = _found(text);
+    final _Place? at = _phraseIn(found, closes: closes);
+    final String? lit = _lit?.phrase;
+    if (closes) _lit = null;
+
+    if (at == null) {
+      return closes && lit != null
+          ? WakeStanding(stage: WakeStage.dismissed, heard: text, phrase: lit)
+          : WakeStanding(stage: WakeStage.waiting, heard: text);
     }
 
-    final ({int place, String phrase})? lit = _lit;
-    if (closes && lit != null) return _decide(text, found, lit);
-    if (light == null) {
-      return WakeStanding(stage: WakeStage.waiting, heard: text);
+    final String command = _textAfter(text, found, at.place);
+    if (closes) {
+      _confirmed = at.spelling.phrase;
+      _command = command;
     }
 
     return WakeStanding(
-      stage: WakeStage.lit,
+      stage: closes ? WakeStage.confirmed : WakeStage.lit,
       heard: text,
-      phrase: light.spelling.phrase,
-      command: _textAfter(text, found, light.place),
+      phrase: at.spelling.phrase,
+      command: command,
     );
   }
 
-  WakeStanding _decide(
-    String text,
-    List<_Word> found,
-    ({int place, String phrase}) lit,
-  ) {
-    _lit = null;
+  /// Where the open phrase holds a wake phrase, if it does. A partial may light
+  /// one, and a closing text needs the whole name.
+  _Place? _phraseIn(List<_Word> found, {required bool closes}) {
+    final _Place? light = _lightIn(found);
+    if (light != null) {
+      _lit = (place: light.place, phrase: light.spelling.phrase);
+      if (!closes) return light;
+    }
 
-    // A recogniser that revises the closing text may drop one word before the
-    // name, which moves the name one place forward.
-    final List<int> places = <int>[lit.place, if (!_strict) lit.place - 1];
+    final int? lit = _lit?.place;
+    if (lit == null) return null;
 
+    // A recogniser that revises its text may drop one word before the name,
+    // which moves the name one place forward.
+    final List<int> places = <int>[lit, if (!_strict) lit - 1];
     for (final _Spelling spelling in _spellings) {
       for (final int place in places) {
-        if (!_standsAt(spelling, found, place)) continue;
-
-        _confirmed = spelling.phrase;
-        _command = _textAfter(text, found, place);
-
-        return WakeStanding(
-          stage: WakeStage.confirmed,
-          heard: text,
-          phrase: _confirmed,
-          command: _command,
-        );
+        if (_standsAt(spelling, found, place)) {
+          return (spelling: spelling, place: place);
+        }
       }
     }
 
-    return WakeStanding(
-      stage: WakeStage.dismissed,
-      heard: text,
-      phrase: lit.phrase,
-    );
+    return null;
   }
 
   WakeStanding _follow(String text, {required bool closes}) {
     // A recogniser may close the same phrase twice.
     final bool isRepeat = closes && text == _closedText;
+    final String words = _command.isEmpty
+        ? _withoutPhrase(text, closes: closes)
+        : text.trim();
     final String command = <String>[
       _command,
-      if (!isRepeat) text.trim(),
+      if (!isRepeat) words,
     ].where((String part) => part.isNotEmpty).join(' ');
     if (closes) _command = command;
 
@@ -202,7 +203,27 @@ class WakeMatcher {
     );
   }
 
-  ({_Spelling spelling, int place})? _lightIn(List<_Word> found) {
+  /// [text] without the wake phrase it starts with: who saw no answer to the
+  /// phrase alone says it once more. A name without an opener may be the first
+  /// word of the command, so it stays.
+  String _withoutPhrase(String text, {required bool closes}) {
+    final List<_Word> found = _found(text);
+    final _Place? at = _phraseIn(found, closes: closes);
+    if (closes) _lit = null;
+
+    final int openerLength = at?.spelling.opener.length ?? 0;
+    if (at == null || openerLength == 0 || at.place > openerLength) {
+      return text.trim();
+    }
+
+    return _textAfter(text, found, at.place);
+  }
+
+  List<_Word> _found(String text) => <_Word>[
+    for (final _Word word in _wordsOf(text)) ..._apart(word),
+  ];
+
+  _Place? _lightIn(List<_Word> found) {
     for (final _Spelling spelling in _spellings) {
       for (int place = 0; place < found.length; place++) {
         if (!_hasOpenerBefore(spelling, found, place)) continue;
@@ -279,7 +300,10 @@ class WakeMatcher {
   String _textAfter(String text, List<_Word> found, int place) {
     if (place + 1 >= found.length) return '';
 
-    return text.substring(found[place + 1].start).trim();
+    final int start = found[place + 1].start;
+    final String before = text.substring(found[place].start, start);
+
+    return '${_sign.stringMatch(before) ?? ''}${text.substring(start)}'.trim();
   }
 
   List<_Word> _wordsOf(String text) {
@@ -298,6 +322,9 @@ class WakeMatcher {
 
 /// A word as compared, and where it starts in the text it came from.
 typedef _Word = ({String text, int start});
+
+/// Which phrase was found, and the place of its name among the words.
+typedef _Place = ({_Spelling spelling, int place});
 
 /// One way to say a phrase, as the words compared.
 @immutable
