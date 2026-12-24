@@ -121,6 +121,9 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   /// The last attempt to open one, for everybody who waits for it.
   Future<void>? _opening;
 
+  /// The last close, until the phone is through with it.
+  Future<void>? _closing;
+
   /// The oldest round whose reports still count.
   int _round = 1;
 
@@ -194,9 +197,7 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
 
   @override
   Future<void> stop() async {
-    if (_isEnded) return;
-
-    await _end();
+    await (_isEnded ? _closing : _end());
   }
 
   /// Closes or opens the microphone, whichever the reasons to pause ask for.
@@ -262,7 +263,7 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   }
 
   /// Drops everything that belongs to the microphone, and closes it if the
-  /// phone ever heard of it.
+  /// phone ever heard of it. Whoever asks while it still closes waits as well.
   Future<void>? _letGo() {
     _reopening?.cancel();
     _reopening = null;
@@ -274,7 +275,16 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
     _microphone = null;
     microphone?.isWanted = false;
 
-    return microphone?.id == null ? null : _phone.close(microphone!);
+    return microphone?.id == null ? _closing : _close(microphone!);
+  }
+
+  Future<void> _close(WakeMicrophone microphone) {
+    final Future<void> closing = _closing = _phone.close(microphone);
+    closing.whenComplete(() {
+      if (identical(_closing, closing)) _closing = null;
+    }).ignore();
+
+    return closing;
   }
 
   void _fail(SpeechFailure failure) {
@@ -375,6 +385,7 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
 
     call
       ..phrase = standing.phrase!
+      ..heard = standing.heard
       ..dismissal?.cancel()
       ..dismissal = null;
 
@@ -433,12 +444,17 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   }
 
   /// Ends a call that lasted too long, with the final text if it comes in time.
+  /// Otherwise the last partial is judged as the text that closes the phrase.
   void _cut(_Call call) {
     call
       ..isCut = true
       ..silence?.cancel()
       ..longest = Timer(_finalTextWithin, () {
         _round++;
+        if (!call.isConfirmed) {
+          final WakeStanding closed = _matcher.hear(call.heard, closes: true);
+          if (closed.stage != WakeStage.confirmed) return _dismiss();
+        }
         _handOver(call);
       });
     unawaited(_phone.finishRound(_microphone!));
@@ -499,6 +515,9 @@ class _Call {
   _Call(this.phrase);
 
   String phrase;
+
+  /// The text that brought the phrase or its command last.
+  String heard = '';
 
   /// The command so far.
   String words = '';

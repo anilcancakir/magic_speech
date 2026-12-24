@@ -106,13 +106,22 @@ class FakeSpeech implements SpeechRecogniser {
   }) async {
     _listenedLocales.add(localeId);
     _listenedOptions.add(options);
-    _listen = null;
+    final _FakeListen listen = _listen = _FakeListen(
+      onWords,
+      onFailure,
+      onDone,
+      onLevel,
+    );
     _wake?.hold();
+    // The app may have cancelled it from a listener of the wake's state.
+    if (!identical(_listen, listen)) return;
 
     final SpeechFailure? refusal = _refusal(isSupported: supported);
-    if (refusal != null) return _givingBack(() => onFailure(refusal));
+    if (refusal != null) {
+      _listen = null;
+      return _givingBack(() => onFailure(refusal));
+    }
 
-    _listen = _FakeListen(onWords, onFailure, onDone, onLevel);
     onOpen?.call();
   }
 

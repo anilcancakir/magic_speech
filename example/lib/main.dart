@@ -99,6 +99,7 @@ class _DictationSectionState extends State<DictationSection> {
       onWords: (String words, bool isFinal) => setState(() => _output = words),
       onFailure: (SpeechFailure failure) => setState(() {
         _listening = false;
+        _supported = failure != SpeechFailure.unavailable;
         _output = failure.name;
       }),
       onDone: () => setState(() => _listening = false),
@@ -177,6 +178,7 @@ class _WakeSectionState extends State<WakeSection> {
       }),
       onFailure: (SpeechFailure failure) => _update(() {
         _wake = null;
+        _supported = failure != SpeechFailure.unavailable;
         _note = failure.name;
       }),
     );

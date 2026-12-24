@@ -80,7 +80,8 @@ class WakeMatcher {
     }
   }
 
-  static final RegExp _word = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+  /// Marks belong to the letter before them, as the vowel signs of Hindi do.
+  static final RegExp _word = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true);
 
   /// What is written right before a word and belongs to it, as in "%20".
   static final RegExp _sign = RegExp(r'(?<=[\s.,;:!?…])[^\s.,;:!?…]+$');

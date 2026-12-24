@@ -349,6 +349,14 @@ void main() {
     }
   });
 
+  test('keeps a word with combining marks whole', () {
+    WakeMatcher matcher() =>
+        WakeMatcher(phrases: <String>['हे नोवा'], localeId: 'hi_IN');
+
+    expect(matcher().hear('हे नोवा रुको', closes: true).command, 'रुको');
+    expect(matcher().hear('हे नवीन', closes: true).stage, WakeStage.waiting);
+  });
+
   test('keeps the name in a command that does not start with the phrase', () {
     for (final String command in <String>[
       'bir kalem al',

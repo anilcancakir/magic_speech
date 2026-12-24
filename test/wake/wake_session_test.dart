@@ -317,6 +317,18 @@ void main() {
       expect(heard.last, 'command Hey Kalem: bir');
     });
 
+    testWake('cut by commandFor is judged as closed without a final text', (
+      WidgetTester tester,
+    ) async {
+      await wake(options: const WakeOptions(strict: true));
+      await phone.phrase('Hey kal sil');
+      expect(heard.last, 'words sil');
+
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pump(const Duration(milliseconds: 2500));
+      expect(heard.last, 'dismiss');
+    });
+
     testWake('cut by commandFor may still be dismissed', (
       WidgetTester tester,
     ) async {
@@ -586,6 +598,29 @@ void main() {
       await pausing;
       await resuming;
       expect(phone.wakes, hasLength(2));
+    });
+
+    // An app speaks its answer once the pause is through.
+    testWake('waits for the microphone also in a second pause and stop', (
+      WidgetTester tester,
+    ) async {
+      final WakeListen listening = await wake();
+      phone.gates['cancel'] = Completer<void>();
+      final List<String> closed = <String>[];
+      final List<Future<void>> waiting = <Future<void>>[
+        listening.pause().then((_) => closed.add('pause')),
+        listening.pause().then((_) => closed.add('second pause')),
+        listening.stop().then((_) => closed.add('stop')),
+        listening.stop().then((_) => closed.add('second stop')),
+      ];
+      await phoneAnswers(tester);
+      expect(closed, isEmpty);
+
+      phone.gates['cancel']!.complete();
+      await Future.wait(waiting);
+      expect(phone.methods.where((String name) => name == 'cancel'), <String>[
+        'cancel',
+      ]);
     });
 
     testWake('a pause drops the call under way', (WidgetTester tester) async {

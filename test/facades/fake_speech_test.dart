@@ -303,6 +303,27 @@ void main() {
     ]);
   });
 
+  test('a cancel while a wake makes way ends the listen', () async {
+    final FakeSpeech fake = Speech.fake();
+    final WakeListen wake = await Speech.wake(
+      phrases: <String>['Hey Nova'],
+      localeId: 'en_US',
+      onWake: (_) {},
+      onCommand: (_) {},
+      onFailure: (_) {},
+    );
+    void cancelOnce() {
+      wake.state.removeListener(cancelOnce);
+      Speech.cancel();
+    }
+
+    wake.state.addListener(cancelOnce);
+    await listen(onOpen: () => heard.add('open'));
+
+    expect(fake.isListening, isFalse);
+    expect(heard, isEmpty);
+  });
+
   group('a wake', () {
     Future<WakeListen> wake({
       List<String> phrases = const <String>['Hey Kalem'],

@@ -74,7 +74,7 @@ On Android the person installs a language in the system settings or in the syste
 <a name="phrases"></a>
 ## Phrases
 
-Use an opener and a name of two or more syllables, such as "Hey Nova". The last word of a phrase is its name, the words before it are its opener. The case of the letters does not matter, a longer form of the name counts, and an opener `hey` is also taken as it is often written (`hay`, `ey`, `he`, `hei`). Of several phrases that fit, the first in the list wins. An empty list, or a phrase or alias without a letter or digit, throws an `ArgumentError`.
+Use an opener and a name of two or more syllables, such as "Hey Nova". The phrase and its command are told apart by the spaces between words, so a language written without them, such as Japanese or Chinese, brings no command. The last word of a phrase is its name, the words before it are its opener. The case of the letters does not matter, a longer form of the name counts, and an opener `hey` is also taken as it is often written (`hay`, `ey`, `he`, `hei`). Of several phrases that fit, the first in the list wins. An empty list, or a phrase or alias without a letter or digit, throws an `ArgumentError`.
 
 A phrase that the recogniser writes as one word (`heynova`) is taken as well, so it needs no alias. An alias is for another spelling of a phrase. While testing, show `match.heard` of the calls that light to see which spellings the device writes:
 
