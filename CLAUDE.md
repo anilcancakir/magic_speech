@@ -21,7 +21,7 @@ swiftc $S/AudioFeed.swift test/darwin/feed/main.swift -o /tmp/feed && /tmp/feed
 swiftc $S/LevelMeter.swift $S/SilenceGate.swift $S/Transcript.swift $S/RoundClock.swift $S/RoundText.swift test/darwin/rounds/main.swift -o /tmp/rounds && /tmp/rounds
 ```
 
-The rest of the native halves has no test: after a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `ios --no-codesign --debug`, `macos --debug`).
+The rest of the native halves has no test: after a change under `android/` or `darwin/`, build an app that depends on the package by path (`flutter build apk --debug`, `flutter build ios --no-codesign --debug`, `flutter build macos --debug`).
 
 ## Architecture
 
@@ -107,6 +107,6 @@ Platform traps are also commented where they bite (`Microphone.swift`, `Listen.s
 
 ## CI
 
-- `ci.yml`: analyze, format and tests; `Build android`, `Build ios` and `Build macos` build a `flutter create` app with `example/lib/main.dart` against the package by path, the Apple jobs through both `Package.swift` and the podspec, iOS after the Swift programs
+- `ci.yml`: analyze, format and tests; `Build android`, `Build ios` and `Build macos` build a `flutter create` app with `example/lib/main.dart` against the package by path, Android before its unit tests, the Apple jobs through both `Package.swift` and the podspec, iOS after the Swift programs
 - `changelog.yml`: a PR that changes `lib/`, `android/`, `darwin/` or `install.yaml` must change `CHANGELOG.md` (Dependabot, `release:` and `skip-changelog` are exempt)
 - `docs-link-check.yml`: `tool/check-docs.py` and lychee. `publish.yml`: version stamps, checks, pana 160/160, OIDC publish, GitHub Release, registry sync

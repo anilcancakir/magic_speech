@@ -34,6 +34,7 @@ dart run magic:dowel plugin:install magic_speech
 |:------------|:------|
 | Dart | `>=3.13.0` |
 | Flutter | `>=3.47.0` |
+| Xcode | 26 and later, to build for iOS |
 | Android | 12 (API 31) and later to dictate, 13 (API 33) and later to wake on a phrase; an older version runs the app and answers "not supported" |
 | iOS | 15.0 and later, on a device that recognises the locale itself |
 | macOS | 12.0 and later, on a Mac that recognises the locale itself |
