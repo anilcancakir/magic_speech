@@ -129,7 +129,9 @@ class WakeMatcher {
   }
 
   WakeStanding _match(String text, {required bool closes}) {
-    final List<_Word> found = _wordsOf(text);
+    final List<_Word> found = <_Word>[
+      for (final _Word word in _wordsOf(text)) ..._apart(word),
+    ];
     final ({_Spelling spelling, int place})? light = _lightIn(found);
     if (light != null) {
       _lit = (place: light.place, phrase: light.spelling.phrase);
@@ -205,19 +207,45 @@ class WakeMatcher {
       for (int place = 0; place < found.length; place++) {
         if (!_hasOpenerBefore(spelling, found, place)) continue;
 
-        final String word = found[place].text;
-        final bool isCutName =
-            _eager &&
-            spelling.opener.isNotEmpty &&
-            word.length >= 3 &&
-            spelling.name.startsWith(word);
-        if (isCutName || word.startsWith(spelling.name)) {
+        if (_isLitBy(spelling, found[place].text)) {
           return (spelling: spelling, place: place);
         }
       }
     }
 
     return null;
+  }
+
+  /// Whether [word] starts with the name or, when eager, is the start of it.
+  bool _isLitBy(_Spelling spelling, String word) {
+    final bool isCutName =
+        _eager &&
+        spelling.opener.isNotEmpty &&
+        word.length >= 3 &&
+        spelling.name.startsWith(word);
+
+    return isCutName || word.startsWith(spelling.name);
+  }
+
+  /// [word] as the opener and the name it holds, or as it is.
+  ///
+  /// Android's recogniser may write "heykalem". Only the opener itself is taken
+  /// off: with what else is heard as "hey", "haystack" would be "Hey Stack".
+  List<_Word> _apart(_Word word) {
+    for (final _Spelling spelling in _spellings) {
+      final String? opener = spelling.opener.lastOrNull;
+      if (opener == null || !word.text.startsWith(opener)) continue;
+
+      final String name = word.text.substring(opener.length);
+      if (!_isLitBy(spelling, name)) continue;
+
+      return <_Word>[
+        (text: opener, start: word.start),
+        (text: name, start: word.start + opener.length),
+      ];
+    }
+
+    return <_Word>[word];
   }
 
   bool _standsAt(_Spelling spelling, List<_Word> found, int place) {

@@ -96,6 +96,47 @@ void main() {
     expect(standing.command, 'ışığı aç');
   });
 
+  test('takes the opener and the name written as one word', () {
+    for (final bool strict in <bool>[false, true]) {
+      final WakeMatcher matcher = WakeMatcher(
+        phrases: <String>['Hey Kalem'],
+        localeId: 'tr_TR',
+        strict: strict,
+      );
+
+      expect(matcher.hear('heyk', closes: false).stage, WakeStage.waiting);
+      expect(matcher.hear('heykal', closes: false).stage, WakeStage.lit);
+
+      final WakeStanding standing = matcher.hear(
+        'tamam heykalem ne haber',
+        closes: true,
+      );
+      expect(standing.stage, WakeStage.confirmed);
+      expect(standing.command, 'ne haber');
+
+      matcher.reset();
+      expect(
+        matcher.hear('Bu heykel çok güzel', closes: true).stage,
+        WakeStage.waiting,
+      );
+    }
+  });
+
+  test('takes an alias written as one word, and no other opener that way', () {
+    final WakeMatcher matcher = WakeMatcher(
+      phrases: <String>['Hey Kalem', 'Hey Stack'],
+      localeId: 'tr_TR',
+      aliases: <String, List<String>>{
+        'Hey Kalem': <String>['Hey Kelem'],
+      },
+    );
+
+    expect(matcher.hear('heykelem', closes: true).phrase, 'Hey Kalem');
+
+    matcher.reset();
+    expect(matcher.hear('haystack', closes: true).stage, WakeStage.waiting);
+  });
+
   test('starts anew with the next phrase after a dismissed one', () {
     final WakeMatcher matcher = _kalem();
 
