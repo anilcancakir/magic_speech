@@ -15,6 +15,9 @@ final class AudioFeed {
 
     /// This many seconds before now, whoever heard them already.
     case last(TimeInterval)
+
+    /// The one that the request before it began with, as if that never was.
+    case again
   }
 
   /// How much audio is kept for the next request.
@@ -34,6 +37,9 @@ final class AudioFeed {
 
   /// The first sample that no request has got yet.
   private var unheard = 0
+
+  /// The first sample that the last request was given.
+  private var begun = 0
 
   private var request: SFSpeechAudioBufferRecognitionRequest?
 
@@ -62,7 +68,9 @@ final class AudioFeed {
       switch start {
       case .unheard: first = self.unheard
       case .last(let seconds): first = self.taken - self.samples(in: seconds)
+      case .again: first = self.begun
       }
+      self.begun = first
       if let missed = self.piece(from: first) { request.append(missed) }
       self.unheard = self.taken
     }

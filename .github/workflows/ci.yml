@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the Apple half's transcript, silence gate and audio feed
+      - name: Test the Apple half's transcript, silence gate, audio feed and wake rounds
         if: matrix.platform == 'ios'
         env:
           SOURCES: darwin/magic_speech/Sources/magic_speech
@@ -75,6 +75,8 @@ jobs:
           "$RUNNER_TEMP/levels"
           swiftc "$SOURCES/AudioFeed.swift" test/darwin/feed/main.swift -o "$RUNNER_TEMP/feed"
           "$RUNNER_TEMP/feed"
+          swiftc "$SOURCES/LevelMeter.swift" "$SOURCES/SilenceGate.swift" "$SOURCES/Transcript.swift" "$SOURCES/RoundClock.swift" "$SOURCES/RoundText.swift" test/darwin/rounds/main.swift -o "$RUNNER_TEMP/rounds"
+          "$RUNNER_TEMP/rounds"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2

@@ -11,8 +11,10 @@ struct Transcript {
   private let marksPhrases: Bool
 
   private var earlier: [String] = []
-  private var phrase = ""
-  private var isClosed = false
+
+  /// The current phrase, or the last one when that is closed.
+  private(set) var phrase = ""
+  private(set) var isClosed = false
 
   /// Where the closed phrase ends in the audio, in seconds, if the system said so.
   private var closedUntil: TimeInterval?
@@ -24,15 +26,22 @@ struct Transcript {
   var words: String { (earlier + [phrase]).filter { !$0.isEmpty }.joined(separator: " ") }
 
   /// Adds the `text` of one result. `time` is its place in the audio, nil when
-  /// the system did not say, as in most partial results.
-  mutating func add(_ text: String, at time: ClosedRange<TimeInterval>?, closesPhrase: Bool) {
+  /// the system did not say, as in most partial results. Answers whether it
+  /// starts a phrase after another one instead of revising it.
+  @discardableResult
+  mutating func add(
+    _ text: String, at time: ClosedRange<TimeInterval>?, closesPhrase: Bool
+  ) -> Bool {
     // The final result may be empty when the last phrase was closed before it.
-    guard !text.isEmpty else { return }
+    guard !text.isEmpty else { return false }
 
-    if startsNewPhrase(text, at: time, closesPhrase: closesPhrase) { earlier.append(phrase) }
+    let isNew = startsNewPhrase(text, at: time, closesPhrase: closesPhrase)
+    if isNew { earlier.append(phrase) }
     phrase = text
     isClosed = closesPhrase
     closedUntil = closesPhrase ? time?.upperBound : nil
+
+    return isNew
   }
 
   private func startsNewPhrase(

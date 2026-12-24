@@ -1,6 +1,6 @@
 import Speech
 
-/// What the app chose for a listen, as the channel brings it.
+/// What the app chose for a listen or a wake, as the channel brings it.
 ///
 /// `maskOffensiveWords` is left out: Apple's recogniser has no such setting.
 /// `endOnSilence` and `pauseFor` are kept by Dart.
@@ -30,7 +30,9 @@ struct SpeechSettings {
     otherAudio = OtherAudio(rawValue: arguments["otherAudio"] as! String)!
     bluetooth = arguments["bluetooth"] as! Bool
     haptics = arguments["haptics"] as! Bool
-    hints = arguments["hints"] as! [String]
+
+    // The phrases of a wake come first, so that no number of hints cuts them.
+    hints = (arguments["phrases"] as! [String]? ?? []) + (arguments["hints"] as! [String])
     punctuation = arguments["punctuation"] as! Bool
     task = Task(rawValue: arguments["task"] as! String)!
   }

@@ -91,10 +91,25 @@ expect(
 expect(
   third.pieces.first?.count == 1500, "the replay comes in one piece", third.pieces.map(\.count))
 
+// MARK: - A request that died
+
+let dead = HeardRequest()
+feed.start(dead, with: .last(0.5))
+hear(4000..<4100, on: feed)
+feed.finish()
+hear(4100..<4200, on: feed)
+let heir = HeardRequest()
+feed.start(heir, with: .again)
+feed.queue.sync {}
+expect(
+  heir.samples == numbers(3500..<4200),
+  "the next request hears what the dead one got, and the rest",
+  heir.samples.count)
+
 // MARK: - The two seconds
 
 feed.finish()
-for start in stride(from: 4000, to: 7000, by: 100) { hear(start..<start + 100, on: feed) }
+for start in stride(from: 4200, to: 7000, by: 100) { hear(start..<start + 100, on: feed) }
 let fourth = HeardRequest()
 feed.start(fourth, with: .unheard)
 feed.queue.sync {}

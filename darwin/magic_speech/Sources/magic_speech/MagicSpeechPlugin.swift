@@ -9,12 +9,15 @@ import Speech
 
 /// Speech's half on iOS and macOS, on the `magic_speech` channel.
 ///
-/// It opens one microphone at a time and reports what it hears as `words` and
-/// `end`, each with the id of the listen. When a listen ends, and with which
-/// words, is decided in Dart.
+/// It opens one microphone at a time, for a listen or for a wake, and reports
+/// what it hears with the id of that: `words` for a listen, `phrase` for a wake,
+/// `level` and `end` for both. What the reports mean is decided in Dart.
 public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
   private let channel: FlutterMethodChannel
-  private var current: Listen?
+
+  /// Who has the microphone: never both.
+  private var listen: Listen?
+  private var wake: Wake?
 
   private init(channel: FlutterMethodChannel) {
     self.channel = channel
@@ -50,7 +53,7 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     case "reset":
       close()
       result(nil)
-    case "isSupported":
+    case "isSupported", "isWakeSupported":
       result(Listen.recognizer(for: call.arguments as! String) != nil)
     case "hasPermission":
       result(SFSpeechRecognizer.authorizationStatus() == .authorized && mayRecord)
@@ -65,11 +68,31 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
         settings: SpeechSettings(arguments),
         reportsLevels: arguments["levels"] as! Bool,
         result)
+    case "wake":
+      let arguments = call.arguments as! [String: Any]
+      wake(
+        id: arguments["id"] as! Int,
+        localeId: arguments["localeId"] as! String,
+        silence: Double(arguments["silence"] as! Int) / 1000,
+        settings: SpeechSettings(arguments),
+        reportsLevels: arguments["levels"] as! Bool,
+        result)
+    case "wakeCommand":
+      let arguments = call.arguments as! [String: Any]
+      if isCurrent(arguments["id"] as! Int) { wake?.takeCommand(arguments["on"] as! Bool) }
+      result(nil)
+    case "wakeFinish":
+      let arguments = call.arguments as! [String: Any]
+      if isCurrent(arguments["id"] as! Int) { wake?.finishRound() }
+      result(nil)
     case "stop":
-      if current?.id == call.arguments as? Int { current?.stop() }
+      if isCurrent(call.arguments as! Int) {
+        listen?.stop()
+        wake?.stop()
+      }
       result(nil)
     case "cancel":
-      if current?.id == call.arguments as? Int { close() }
+      if isCurrent(call.arguments as! Int) { close() }
       result(nil)
     default:
       result(FlutterMethodNotImplemented)
@@ -149,7 +172,50 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
       return
     }
 
-    current = listen
+    self.listen = listen
+    result(nil)
+  }
+
+  private func wake(
+    id: Int, localeId: String, silence: TimeInterval, settings: SpeechSettings,
+    reportsLevels: Bool, _ result: @escaping FlutterResult
+  ) {
+    close()
+
+    guard
+      let wake = Wake(
+        id: id, localeId: localeId, silence: silence, settings: settings,
+        audio: Microphone(settings: settings))
+    else {
+      result(refusal("unavailable", "The device does not recognise this language by itself."))
+      return
+    }
+
+    wake.onPhrase = { [weak self] phrase, round in
+      self?.report(
+        id, "phrase",
+        [
+          "id": id, "round": round, "words": phrase.words, "closes": phrase.closes,
+          "isFinal": phrase.isFinal,
+        ], isLast: false)
+    }
+    wake.onEnd = { [weak self] failure in
+      self?.report(id, "end", ["id": id, "failure": failure as Any], isLast: true)
+    }
+    if reportsLevels {
+      wake.onLevel = { [weak self] level in
+        self?.report(id, "level", ["id": id, "level": level], isLast: false)
+      }
+    }
+
+    do {
+      try wake.start()
+    } catch {
+      result(refusal("interrupted", error.localizedDescription))
+      return
+    }
+
+    self.wake = wake
     result(nil)
   }
 
@@ -157,16 +223,20 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     FlutterError(code: code, message: message, details: nil)
   }
 
-  /// Passes on what the listen `id` says, unless it is no longer the current one.
+  private func isCurrent(_ id: Int) -> Bool { id == listen?.id ?? wake?.id }
+
+  /// Passes on what is said about `id`, unless it is no longer the current one.
   private func report(_ id: Int, _ method: String, _ arguments: [String: Any], isLast: Bool) {
-    guard current?.id == id else { return }
+    guard isCurrent(id) else { return }
 
     if isLast { close() }
     channel.invokeMethod(method, arguments: arguments)
   }
 
   private func close() {
-    current?.cancel()
-    current = nil
+    listen?.cancel()
+    listen = nil
+    wake?.cancel()
+    wake = nil
   }
 }

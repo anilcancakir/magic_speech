@@ -21,7 +21,7 @@ final class Listen {
   private let microphone: Microphone
 
   private var task: SFSpeechRecognitionTask?
-  private var transcript: Transcript
+  private var transcript = Transcript(marksPhrases: Transcript.systemMarksPhrases)
   private var meter = LevelMeter()
 
   /// Nil when the system does not recognise `localeId` on the device: this very
@@ -33,11 +33,6 @@ final class Listen {
     self.recognizer = recognizer
     request = settings.makeRequest()
     microphone = Microphone(settings: settings)
-    if #available(iOS 18.0, macOS 15.0, *) {
-      transcript = Transcript(marksPhrases: true)
-    } else {
-      transcript = Transcript(marksPhrases: false)
-    }
   }
 
   /// The recogniser for `localeId`, only if it works on the device. Creating it
@@ -94,29 +89,12 @@ final class Listen {
 
   private func heard(_ result: SFSpeechRecognitionResult?, _ error: Error?) {
     if let result = result {
-      add(result)
+      transcript.add(
+        result.bestTranscription.formattedString, at: result.time,
+        closesPhrase: result.closesPhrase)
       onWords?(transcript.words, result.isFinal)
     }
 
-    guard let error = error as NSError? else { return }
-
-    let heardNothing = error.domain == "kAFAssistantErrorDomain" && error.code == 1110
-    onEnd?(heardNothing ? nil : "interrupted")
-  }
-
-  private func add(_ result: SFSpeechRecognitionResult) {
-    let closesPhrase = result.isFinal || result.speechRecognitionMetadata != nil
-
-    // Partial results often carry only zeros for the time.
-    var time: ClosedRange<TimeInterval>?
-    let segments = result.bestTranscription.segments
-    if let first = segments.first, let last = segments.last,
-      last.timestamp + last.duration > first.timestamp
-    {
-      time = first.timestamp...(last.timestamp + last.duration)
-    }
-
-    transcript.add(
-      result.bestTranscription.formattedString, at: time, closesPhrase: closesPhrase)
+    if let error = error { onEnd?(error.meansNothingHeard ? nil : "interrupted") }
   }
 }
