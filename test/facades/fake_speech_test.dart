@@ -181,6 +181,16 @@ void main() {
     expect(heard, <String>['first hello (final)', 'first done']);
   });
 
+  test('a failure after a stop keeps the words, as on the phone', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+    fake.hear('hello');
+    await Speech.stop();
+    fake.fail(SpeechFailure.interrupted);
+
+    expect(heard, <String>['first hello', 'first hello (final)', 'first done']);
+  });
+
   test('cancel ends the listen without a callback', () async {
     final FakeSpeech fake = Speech.fake();
     await listen();

@@ -122,6 +122,8 @@ What the phone reports late about an ended listen is dropped, so it never reache
 
 Hide the microphone button when `isSupported` is false or a listen fails with `unavailable`: a retry cannot help there. On `interrupted` keep the button and offer a retry. It is also the answer when the phone does not say what went wrong.
 
+An iPhone with Dictation switched off can answer `true` to `isSupported` and still end every listen with `interrupted`. When a retry fails the same way on iOS, ask the person to turn on Dictation in Settings > General > Keyboard.
+
 <a name="a-dictation-field"></a>
 ## A Dictation Field
 

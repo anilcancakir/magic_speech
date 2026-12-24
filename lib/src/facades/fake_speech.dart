@@ -128,10 +128,15 @@ class FakeSpeech implements SpeechRecogniser {
     if (isNew) listen.onWords(words, false);
   }
 
-  /// Ends the listen with [failure].
+  /// Ends the listen with [failure]. After `Speech.stop` it ends as [finish]
+  /// does: the phone no longer reports a failure to the app then.
   ///
   /// Throws a [StateError] when no listen is running.
-  void fail(SpeechFailure failure) => _end(_running('fail'), failure);
+  void fail(SpeechFailure failure) {
+    final _FakeListen listen = _running('fail');
+
+    listen.isStopped ? finish() : _end(listen, failure);
+  }
 
   /// Closes the microphone: the words so far become the final ones, then
   /// `onDone` follows. Without any the listen fails with

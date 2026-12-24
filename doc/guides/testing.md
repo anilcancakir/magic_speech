@@ -45,7 +45,7 @@ void main() {
 | `hear(words)` | Words heard so far: `onWords(words, false)`. Empty words, or the same ones again, are silence and call nothing. |
 | `hear(words, isFinal: true)` | The final words: `onWords(words, true)`, then `onDone`. |
 | `finish()` | The microphone closing: the last words once more as the final ones, then `onDone`. Without any words it is `onFailure(SpeechFailure.nothingHeard)`, or `onDone` when the app called `Speech.stop`. |
-| `fail(failure)` | `onFailure(failure)`. |
+| `fail(failure)` | `onFailure(failure)`. After `Speech.stop` the same as `finish()`. |
 
 Nothing happens on its own: the fake has no timers, so `listenFor` and `pauseFor` do not end a listen, and after `Speech.stop()` the listen stays open until the test plays its last words or calls `finish`. Each member throws a `StateError` when no listen is running, for example after a cancel or after the final words.
 

@@ -19,6 +19,8 @@ enum SpeechFailure {
   /// prompt, or the person left the app before the microphone opened. Keep the
   /// button and offer a retry.
   ///
-  /// It is also the answer when the phone does not say what went wrong.
+  /// It is also the answer when the phone does not say what went wrong. When a
+  /// retry fails the same way, the language may be missing on Android, and on
+  /// iOS Dictation may be off in Settings > General > Keyboard: tell the person.
   interrupted,
 }
