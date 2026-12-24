@@ -153,12 +153,13 @@ internal class Wake(
         ended.destroy()
         round = null
 
+        val finalWords = words.ifEmpty { ended.open }
         val goesOn =
             !isStopped &&
-                (ended.isFinishing || refusals.allowNextAfter(ended.age)) &&
+                (ended.isFinishing || refusals.allowNextAfter(ended.age, finalWords.isNotEmpty())) &&
                 tryOpenRound(replay = false)
 
-        report.phrase(ended.number, words.ifEmpty { ended.open }, closes = true, isFinal = true)
+        report.phrase(ended.number, finalWords, closes = true, isFinal = true)
         if (!goesOn) report.end(if (isStopped) null else "interrupted")
     }
 

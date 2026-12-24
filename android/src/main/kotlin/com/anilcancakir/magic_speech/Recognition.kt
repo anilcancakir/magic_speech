@@ -78,6 +78,7 @@ internal class Recognition(
     private lateinit var request: Intent
     private var isReady = false
     private var isPhraseOver = false
+    private var isStopped = false
     private var isOver = false
 
     /** How long it has been listening, in milliseconds. */
@@ -93,7 +94,10 @@ internal class Recognition(
     }
 
     /** Ends the audio; an [Heard.End] still follows. */
-    fun stop() = recognizer.stopListening()
+    fun stop() {
+        isStopped = true
+        recognizer.stopListening()
+    }
 
     /** Gives the recogniser back. Nothing is reported after it. */
     fun destroy() {
@@ -124,8 +128,12 @@ internal class Recognition(
 
     override fun onError(error: Int) {
         // The recognition before this one may take a moment to let go.
-        if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !isReady && !isOver) {
-            main.postDelayed({ recognizer.startListening(request) }, ASK_AGAIN_AFTER_MS)
+        if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && !isReady && !isStopped && !isOver) {
+            main.postDelayed(
+                // A stop in between must not open the microphone once more.
+                { if (isStopped) end(Heard.End("", error)) else recognizer.startListening(request) },
+                ASK_AGAIN_AFTER_MS,
+            )
             return
         }
 
@@ -177,10 +185,13 @@ internal class Refusals {
 
     /**
      * Counts a recognition that ended by itself at [age], and answers whether
-     * starting another one makes sense.
+     * starting another one makes sense. One that [broughtWords] was no refusal.
      */
-    fun allowNextAfter(age: Long): Boolean {
-        inARow = if (age < REFUSED_WITHIN_MS) inARow + 1 else 0
+    fun allowNextAfter(
+        age: Long,
+        broughtWords: Boolean = false,
+    ): Boolean {
+        inARow = if (age < REFUSED_WITHIN_MS && !broughtWords) inARow + 1 else 0
 
         return inARow < MOST_REFUSALS
     }

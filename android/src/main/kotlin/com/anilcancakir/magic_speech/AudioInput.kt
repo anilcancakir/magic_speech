@@ -57,13 +57,17 @@ internal class MicrophoneInput(
                 // A second, so that a busy phone loses nothing.
                 BYTES_PER_SECOND,
             )
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+            recorder.release()
+            error("The microphone did not open.")
+        }
+
+        recorder.registerAudioRecordingCallback(Runnable::run, this)
         try {
-            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "The microphone did not open." }
-            recorder.registerAudioRecordingCallback(Runnable::run, this)
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "The microphone is in use." }
         } catch (error: IllegalStateException) {
-            recorder.release()
+            release()
             throw error
         }
     }

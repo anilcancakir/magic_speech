@@ -80,6 +80,9 @@ internal class InstalledLanguages(
         val respond = onAnswer ?: return
         onAnswer = null
         main.removeCallbacks(giveUp)
+        // An answer says that it is connected. Checks that follow each other
+        // closely would keep every recogniser before it otherwise.
+        if (installed != Installed.LATE) OnDeviceRecognizers.destroyIdle()
         OnDeviceRecognizers.giveBack(recognizer)
         respond(installed)
     }

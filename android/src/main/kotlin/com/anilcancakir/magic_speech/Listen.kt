@@ -116,7 +116,7 @@ internal class Listen(
 
         val mayGoOn = !endOnSilence && !isStopped && end.failure == null
         when {
-            mayGoOn && refusals.allowNextAfter(recognition!!.age) -> goOn()
+            mayGoOn && refusals.allowNextAfter(recognition!!.age, end.words.isNotEmpty()) -> goOn()
             // An error behind a stop, or in a later recognition, takes nothing
             // away from the words before it.
             end.error == null || ((isStopped || isJoined) && words.text.isNotEmpty()) ->

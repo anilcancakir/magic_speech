@@ -16,4 +16,11 @@ class RefusalsTest {
         assertTrue(refusals.allowNextAfter(5))
         assertFalse(refusals.allowNextAfter(5))
     }
+
+    @Test
+    fun `a short recognition that brought words is no refusal`() {
+        val refusals = Refusals()
+
+        repeat(5) { assertTrue(refusals.allowNextAfter(5, broughtWords = true)) }
+    }
 }
