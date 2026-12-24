@@ -25,6 +25,10 @@ struct RoundClock {
   /// survives a cut anywhere in it, which was measured.
   static let replay: TimeInterval = 1.5
 
+  /// How long after a voice its words may come. After the end of a voice the
+  /// last word took 0.5 s in the middle and 0.9 s at most on an idle Mac.
+  private static let wordsWithin: TimeInterval = 1
+
   /// The age from which a quiet moment replaces a round.
   private static let old: TimeInterval = 25
 
@@ -56,8 +60,8 @@ struct RoundClock {
   /// Whether the recogniser ended the last round by itself, and at once.
   private var diedYoung = false
 
-  /// Whether the gate heard a voice since the last round ended.
-  private var heardVoice = false
+  /// When the gate last heard a voice since the last round ended.
+  private var voiceAt: TimeInterval?
 
   /// The last text of this round, and since when it has not changed.
   private var text: (words: String, since: TimeInterval)?
@@ -75,7 +79,7 @@ struct RoundClock {
   /// The round gets no more audio. A voice from here on belongs to the next.
   mutating func end() {
     isRunning = false
-    heardVoice = false
+    voiceAt = nil
     text = nil
   }
 
@@ -90,7 +94,7 @@ struct RoundClock {
   mutating func add(_ decibels: Double, lasting seconds: TimeInterval, at now: TimeInterval) -> Step
   {
     gate.add(decibels, lasting: seconds)
-    if gate.answer == .speaking { heardVoice = true }
+    if gate.answer == .speaking { voiceAt = now }
     guard isRunning else { return .goOn }
 
     if isTakingCommand { return isCommandOver(at: now) ? .finish : .goOn }
@@ -115,18 +119,22 @@ struct RoundClock {
     return diedYoung && isSecond ? RoundClock.shortest - age : 0
   }
 
+  /// Whether the gate heard the voice that the text of this round came from.
+  /// One that is too soft for it leaves the room quiet while the words come.
+  private var isVoiceHeard: Bool {
+    guard let voiceAt = voiceAt else { return false }
+    guard let text = text else { return true }
+
+    return text.since - voiceAt < RoundClock.wordsWithin
+  }
+
   private func isCommandOver(at now: TimeInterval) -> Bool {
-    let unchanged = text.map { now - $0.since }
+    let unchanged = text.map { now - $0.since } ?? 0
 
     switch gate.answer {
-    case .speaking:
-      return false
-    case .quiet(let seconds):
-      // Without a voice the gate missed a soft one, and only its text tells
-      // how long ago that was.
-      return seconds >= silence && (heardVoice || (unchanged ?? 0) >= silence)
-    case .cannotTell:
-      return (unchanged ?? 0) >= 2 * silence
+    case .speaking: return false
+    case .quiet(let seconds): return seconds >= silence && (isVoiceHeard || unchanged >= silence)
+    case .cannotTell: return unchanged >= 2 * silence
     }
   }
 
@@ -136,10 +144,12 @@ struct RoundClock {
   private func isTalkOver(at now: TimeInterval) -> Bool {
     guard let text = text else { return false }
 
+    let isSettled = now - text.since >= 2 * RoundClock.pause
+
     switch gate.answer {
     case .speaking: return false
-    case .quiet(let seconds): return seconds >= RoundClock.pause
-    case .cannotTell: return now - text.since >= 2 * RoundClock.pause
+    case .quiet(let seconds): return seconds >= RoundClock.pause && (isVoiceHeard || isSettled)
+    case .cannotTell: return isSettled
     }
   }
 

@@ -105,7 +105,7 @@ Future<bool> readyToDictate(Future<void> Function() explain) async {
 
 The microphone closes by itself after `listenFor`, after a silence of `pauseFor`, or sooner when the device decides so. `stop` closes it at once: the final words and then `onDone` arrive within two and a half seconds.
 
-A listen does not go on behind another app: leaving the app ends it. An app that only lost the focus, or shows a system prompt, keeps listening. On iOS a phone call ends it too, and so does a headset that is plugged in or removed; on macOS a change of the input device does. The words so far are the final ones then.
+A listen does not go on behind another app: leaving the app ends it. An app that only lost the focus, or shows a system prompt, keeps listening. On iOS a phone call ends it too, and so does a headset that is plugged in or removed. On macOS a change of the input device ends it, and so does the app's window going out of sight, behind other windows or in another Space. The words so far are the final ones then.
 
 <a name="options"></a>
 ## Options

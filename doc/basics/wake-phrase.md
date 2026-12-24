@@ -166,7 +166,7 @@ Widget wakeLight(WakeListen wake) {
 
 There is one microphone, so a `Speech.listen` pauses the wake and gives it back when it ended. `Speech.stop` and `Speech.cancel` are about the listen only. A second `Speech.wake` ends the first without a callback. A wake that is started while a `listen` runs, or while the app is not on screen, completes paused and opens after that.
 
-Leaving the app pauses the wake and coming back resumes it, unless the app had paused it itself. An app that only lost the focus, or shows a system prompt, keeps waiting.
+Leaving the app pauses the wake and coming back resumes it, unless the app had paused it itself. An app that only lost the focus, or shows a system prompt, keeps waiting. On macOS an app is also away while other windows cover all of it, or while another Space is in front.
 
 An app that speaks its own answer pauses the wake meanwhile, or it may hear itself:
 

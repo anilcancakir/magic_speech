@@ -85,6 +85,21 @@ room.hear(text: "hey")
 step = room.hear(still, for: 3)
 expect(near(step, .finish, after: 0.7), "a text from a voice too soft for the gate counts", step)
 
+room = Room()
+room.hear(still, for: 1)
+room.hear(voice, for: 0.3)
+room.hear(still, for: 2)
+room.hear(text: "hey pencil")
+room.clock.isTakingCommand = true
+for words in ["turn", "turn on", "turn on the", "turn on the lights"] {
+  room.hear(text: "hey pencil " + words)
+  step = room.hear(still, for: 0.5)
+  if step.0 != .goOn { break }
+}
+expect(step.0 == .goOn, "a soft command is not cut, whatever banged before it", step)
+step = room.hear(still, for: 3)
+expect(near(step, .finish, after: 0.2), "and ends 0.7 s after its last word", step)
+
 // MARK: - A room too loud to tell
 
 room = Room()
@@ -121,9 +136,24 @@ room.hear(still, for: 1)
 room.hear(voice, for: 1)
 step = room.hear(still, for: 4)
 expect(step.0 == .goOn, "a sound without a text ends nothing", step)
+
+room = Room()
+room.hear(still, for: 1)
+room.hear(voice, for: 1)
+room.hear(still, for: 0.8)
 room.hear(text: "hey")
 step = room.hear(still, for: 5)
 expect(near(step, .finish, after: 0.1), "a text that comes after the pause ends it", step)
+
+room = Room()
+room.hear(still, for: 3)
+room.hear(text: "hey")
+step = room.hear(still, for: 0.6)
+expect(step.0 == .goOn, "a voice too soft for the gate is not cut after its first word", step)
+room.hear(text: "hey pencil")
+step = room.hear(still, for: 5)
+expect(
+  near(step, .finish, after: 2 * pause), "its text tells the pause, as in a loud room", step)
 
 room = Room()
 room.hear(still, for: 1)
