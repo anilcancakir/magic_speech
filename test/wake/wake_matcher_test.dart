@@ -82,6 +82,20 @@ void main() {
     );
   });
 
+  test('follows the name when a revision moves it back', () {
+    final WakeMatcher matcher = _kalem();
+
+    matcher.hear('Hey kal', closes: false);
+    matcher.hear('Bugün hava çok güzel hey Kalem', closes: false);
+
+    final WakeStanding standing = matcher.hear(
+      'Bugün hava çok güzel hey Kalem ışığı aç',
+      closes: true,
+    );
+    expect(standing.stage, WakeStage.confirmed);
+    expect(standing.command, 'ışığı aç');
+  });
+
   test('starts anew with the next phrase after a dismissed one', () {
     final WakeMatcher matcher = _kalem();
 
@@ -140,22 +154,26 @@ void main() {
     expect(matcher.hear('Hey Kalem', closes: false).stage, WakeStage.lit);
   });
 
-  test('wants the opener at the fixed place when strict', () {
+  test('wants the whole phrase in the closing text when strict', () {
     for (final bool strict in <bool>[false, true]) {
       final WakeMatcher matcher = WakeMatcher(
         phrases: <String>['Hey Kalem'],
         localeId: 'tr_TR',
         strict: strict,
       );
-      final WakeStage expected = strict
-          ? WakeStage.dismissed
-          : WakeStage.confirmed;
 
       matcher.hear('Hey Kalem', closes: false);
-      expect(matcher.hear('A Kalem', closes: true).stage, expected);
+      expect(
+        matcher.hear('A Kalem', closes: true).stage,
+        strict ? WakeStage.dismissed : WakeStage.confirmed,
+      );
 
+      matcher.reset();
       matcher.hear('Oh hey Kalem', closes: false);
-      expect(matcher.hear('Hey Kalem', closes: true).stage, expected);
+      expect(
+        matcher.hear('Hey Kalem', closes: true).stage,
+        WakeStage.confirmed,
+      );
     }
   });
 

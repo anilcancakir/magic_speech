@@ -55,8 +55,8 @@ class WakeMatcher {
   /// and an opener `hey` also takes what recognisers write for it. [aliases]
   /// gives a phrase its other whole spellings. With [eager], the first three or
   /// more letters of the name light a phrase that has an opener. With [strict],
-  /// the close confirms only at the place that lit and after the opener. Of
-  /// several phrases, the first in the list that fits wins.
+  /// the closing text has to hold the whole phrase, opener included. Of several
+  /// phrases, the first in the list that fits wins.
   WakeMatcher({
     required List<String> phrases,
     required String localeId,
@@ -95,7 +95,8 @@ class WakeMatcher {
   final bool _strict;
   final List<_Spelling> _spellings = <_Spelling>[];
 
-  /// Where the name stood when the open phrase first lit, and for which phrase.
+  /// Where the name stood when the open phrase last lit, and for which phrase. A
+  /// revision may put words before it.
   ({int place, String phrase})? _lit;
 
   String? _confirmed;
@@ -131,7 +132,7 @@ class WakeMatcher {
     final List<_Word> found = _wordsOf(text);
     final ({_Spelling spelling, int place})? light = _lightIn(found);
     if (light != null) {
-      _lit ??= (place: light.place, phrase: light.spelling.phrase);
+      _lit = (place: light.place, phrase: light.spelling.phrase);
     }
 
     final ({int place, String phrase})? lit = _lit;
