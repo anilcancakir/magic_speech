@@ -3,7 +3,7 @@
 # Nothing is written into the app. There is no provider and no config, and the
 # Android entries merge in from this package's own AndroidManifest.xml.
 #
-# The two iOS usage strings are listed rather than written through
+# The usage strings of iOS and macOS are listed rather than written through
 # `native.ios.info_plist`: the values there are fixed in this file (a prompt
 # answer is not substituted into them), and a second install would replace the
 # app's own words with them.
@@ -16,12 +16,18 @@ post_install:
 
     1. Run `flutter pub get`.
 
-    2. Say in ios/Runner/Info.plist why the app listens, in the app's own
-       words. iOS shows both when it asks, and ends an app that asks without
-       them:
+    2. Say in ios/Runner/Info.plist and macos/Runner/Info.plist why the app
+       listens, in the app's own words. The system shows both when it asks,
+       and ends an app that asks without them:
 
          NSMicrophoneUsageDescription
          NSSpeechRecognitionUsageDescription
+
+    3. On macOS, add this entitlement, set to true, to both
+       macos/Runner/DebugProfile.entitlements and
+       macos/Runner/Release.entitlements:
+
+         com.apple.security.device.audio-input
 
     Android needs nothing: the microphone permission and the recogniser query
     come with the package.

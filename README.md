@@ -5,8 +5,8 @@
 <h1 align="center">Magic Speech</h1>
 
 <p align="center">
-  <strong>Dictate into a text field, with the audio staying on the phone.</strong><br/>
-  The <code>Speech</code> facade turns speech into text with the recogniser of the Android or iOS device itself, refuses where the device cannot do it, and comes with a fake for tests.
+  <strong>Dictate into a text field, or talk hands-free after your app's own phrase, with the audio staying on the device.</strong><br/>
+  The <code>Speech</code> facade turns speech into text with the recogniser of the Android, iOS or macOS device itself, refuses where the device cannot do it, and comes with a fake for tests.
 </p>
 
 <p align="center">
@@ -28,10 +28,10 @@
 | Fact | Value |
 |---|---|
 | Package | [`magic_speech`](https://pub.dev/packages/magic_speech) |
-| Install | `flutter pub add magic_speech`, then the two iOS usage strings |
+| Install | `flutter pub add magic_speech`, then the usage strings on iOS and macOS |
 | Import | `package:magic_speech/magic_speech.dart` |
-| Entry points | `Speech` (facade), `SpeechPermission`, `SpeechFailure`, `FakeSpeech` (what `Speech.fake` returns) |
-| Platforms | Android 12 and later, and iOS 15.0 and later. The package builds everywhere else and answers "not supported" there. Through `magic`, a Linux build needs `libsecret-1-dev` and a Windows build the C++ ATL component. |
+| Entry points | `Speech` (facade), `SpeechOptions`, `WakeOptions`, `WakeListen`, `SpeechPermission`, `SpeechFailure`, `FakeSpeech` (what `Speech.fake` returns) |
+| Platforms | Android 12 and later (wake phrase: 13 and later), iOS 15.0 and later, macOS 12.0 and later. The package builds everywhere else and answers "not supported" there. Through `magic`, a Linux build needs `libsecret-1-dev` and a Windows build the C++ ATL component. |
 | Requires | Dart >=3.13, Flutter >=3.47. The app does not have to be a Magic app: there is no provider to register and no Magic boot to wait for. |
 | Dependencies | `magic` (the tvOS check), `dowel` (runs the installer). `magic` brings its own, such as `go_router`, `dio` and `flutter_secure_storage`, and their versions must fit the app's |
 | License | MIT |
@@ -42,20 +42,27 @@
 flutter pub add magic_speech
 ```
 
-On iOS, say in `ios/Runner/Info.plist` why the app listens. iOS shows both texts when it asks, and ends an app that asks without them:
+On iOS and macOS, say in `ios/Runner/Info.plist` and `macos/Runner/Info.plist` why the app listens. The system shows both texts when it asks, and ends an app that asks without them:
 
 ```xml
 <key>NSMicrophoneUsageDescription</key>
-<string>The microphone hears what you dictate.</string>
+<string>The microphone hears what you say.</string>
 <key>NSSpeechRecognitionUsageDescription</key>
-<string>Your phone turns what you dictate into text.</string>
+<string>Your device turns what you say into text.</string>
+```
+
+A sandboxed macOS app also needs the audio input entitlement, in both `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`:
+
+```xml
+<key>com.apple.security.device.audio-input</key>
+<true/>
 ```
 
 Android needs nothing: the `RECORD_AUDIO` permission and the recogniser query are in the package's own manifest, which Gradle merges into the app. In a Magic app, `dart run magic:dowel plugin:install magic_speech` prints these steps; there is no provider to register.
 
-## Check the phone
+## Check the device
 
-Offer the microphone only where the phone recognises the language on its own.
+Offer the microphone only where the device recognises the language on its own.
 
 ```dart
 import 'package:magic_speech/magic_speech.dart';
@@ -65,7 +72,8 @@ Future<bool> canDictate() => Speech.isSupported('en_US');
 
 | Member | Returns | Meaning |
 |--------|---------|---------|
-| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the language. Asks for no permission. iOS answers for the language, Android 13 and later for the language and region; Android 12 answers for the phone as a whole. |
+| `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the language. Asks for no permission. iOS and macOS answer for the language, Android 13 and later for the language and region; Android 12 answers for the phone as a whole. |
+| `Speech.isWakeSupported(localeId)` | `Future<bool>` | The same for a wake phrase. Android needs version 13 and the language installed. |
 | `Speech.hasPermission()` | `Future<bool>` | Whether the permission is there already. Asks nothing. |
 | `Speech.prepare()` | `Future<SpeechPermission>` | `granted`, `denied`, `unavailable` or `interrupted`. Asks the first time. |
 
@@ -87,31 +95,55 @@ Future<void> dictate(TextEditingController field) {
 
 | Member | Meaning |
 |--------|---------|
-| `Speech.listen(...)` | Opens the microphone. It closes after `listenFor` (60 seconds) or a silence of `pauseFor` (4 seconds); the phone may close it sooner. |
+| `Speech.listen(...)` | Opens the microphone. It closes after `listenFor` (60 seconds) or a silence of `pauseFor` (4 seconds); the device may close it sooner. `onOpen` and `onLevel` are optional. |
 | `Speech.stop()` | Closes the microphone. The final words and then `onDone` still arrive, within two and a half seconds. |
 | `Speech.cancel()` | Closes the microphone and throws away what was heard. No callback follows. |
+| `Speech.defaults` | The `SpeechOptions` every listen and wake starts from; `options` of one call wins. |
 
-`onWords` gets everything heard so far each time. A listen ends exactly once, with `onDone` or with `onFailure`; a second `listen` cancels the first one without a callback. A silence and leaving the app keep the words so far as the final ones.
+`onWords` gets everything heard so far each time. A listen ends exactly once, with `onDone` or with `onFailure`; a second `listen` cancels the first one without a callback. A silence and leaving the app keep the words so far as the final ones. For a button the person holds, pass `options: const SpeechOptions(endOnSilence: false)`, call `listen` on press and `stop` on release.
+
+`SpeechOptions` also sets `hints`, `punctuation`, `task`, `maskOffensiveWords`, `otherAudio`, `bluetooth` and `haptics`. Which platform honours which is in [Options](https://anilcancakir.com/magic/docs/speech/basics/speech#options).
 
 | `SpeechFailure` | When |
 |-----------------|------|
 | `nothingHeard` | The microphone closed by itself and the phone had recognised no words. |
 | `permissionDenied` | The microphone or speech recognition is refused. The person can change it in the system settings. |
-| `unavailable` | This phone cannot recognise the locale on the device, or a restriction rules speech recognition out. A retry does not help: hide the button. |
+| `unavailable` | This device cannot recognise the locale itself, or a restriction rules speech recognition out. A retry does not help: hide the button. |
 | `interrupted` | The listen could not start this time or broke off: a busy recogniser or microphone, a cancelled prompt, the app left before it opened. Offer a retry. |
+
+## Wake phrase
+
+While the app is on screen, `Speech.wake` waits for a phrase of your own and hands over what is said after it.
+
+```dart
+import 'package:magic_speech/magic_speech.dart';
+
+Future<WakeListen> startWake(void Function(String command) ask) {
+  return Speech.wake(
+    phrases: <String>['Hey Nova'],
+    localeId: 'en_US',
+    onWake: (match) => print('Heard ${match.phrase}.'),
+    onCommand: (command) => ask(command.words),
+    onDismiss: () => print('It was not the phrase.'),
+    onFailure: (failure) => print(failure.name),
+  );
+}
+```
+
+`onWake` comes at once, before the phrase is certain, so show a light there and act only on `onCommand`. The returned `WakeListen` has `pause`, `resume`, `stop` and a `state`; pause it while the app speaks an answer, or it may hear itself. It does not listen in the background, behind the lock screen or with the app closed. The [wake phrase page](https://anilcancakir.com/magic/docs/speech/basics/wake-phrase) covers phrases, options and states.
 
 ## Privacy
 
-The audio does not leave the phone, and each platform guarantees it in its own way:
+The audio does not leave the device, and each platform guarantees it in its own way:
 
-- **iOS**: the microphone opens only when the recogniser that is about to listen reports `supportsOnDeviceRecognition`, and the request sets `requiresOnDeviceRecognition`, which forbids iOS to send the audio over the network.
+- **iOS and macOS**: the microphone opens only when the recogniser that is about to listen reports `supportsOnDeviceRecognition`, and the request sets `requiresOnDeviceRecognition`, which forbids the system to send the audio over the network.
 - **Android**: the package only uses the recogniser of `SpeechRecognizer.createOnDeviceSpeechRecognizer`, which Android 12 and later provide for recognition on the device. The guarantee is that recogniser's own: it comes with the phone, and the package asks it to stay offline but cannot look inside it.
 
-There is no network fallback to turn on, and the package logs no words, no audio and no locale.
+There is no network fallback to turn on, and the package logs no words, no audio and no locale. While a wake waits the microphone stays open, iOS and Android show their microphone indicator, and only the texts of the open phrase reach Dart: the app hears of nothing but the phrase and its command.
 
 ## Test
 
-`Speech.fake()` replaces the phone; the test plays the words.
+`Speech.fake()` replaces the device; the test plays the words.
 
 ```dart
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +170,8 @@ void main() {
 }
 ```
 
+A wake is played with `hearWake` in a `testWidgets` body; see the [testing guide](https://anilcancakir.com/magic/docs/speech/guides/testing).
+
 ## For AI coding agents
 
 Rules for an agent writing code against this package. Each one is a mistake that costs a user a crash or a dead microphone button.
@@ -145,15 +179,17 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Do | Because |
 |----|---------|
 | Import only `package:magic_speech/magic_speech.dart` | Everything under `src/` is private. |
-| Hide the microphone button while `Speech.isSupported` is false | `listen` refuses there, and no other recogniser takes over. |
-| Add both iOS usage strings before the first run | iOS ends an app that asks for the microphone or for speech recognition without them. |
+| Hide the microphone button while `Speech.isSupported` is false, and the wake while `Speech.isWakeSupported` is | `listen` and `wake` refuse there, and no other recogniser takes over. |
+| Add both usage strings on iOS and macOS before the first run, and the audio input entitlement on macOS | The system ends an app that asks for the microphone or for speech recognition without the strings, and the sandbox keeps the microphone from an app without the entitlement. |
 | Replace the text on each `onWords`, do not append it | It carries everything heard so far, not only the new words. |
 | Do not play a sound of the app during a listen on iOS | The listen takes the audio session: the sound stops and does not resume by itself. |
 | Handle `unavailable` even after `isSupported` was true, and hide the button then | Android 12 answers for the phone, not for the language: a language that is not installed fails only in `listen`, as `interrupted` when the recogniser does not name the reason. |
-| Keep the button on `interrupted` and offer a retry | The phone can dictate as far as it says; only this listen did not work. |
-| Call `Speech.cancel()` when the screen is disposed | A listen otherwise keeps the microphone open and calls back into the closed screen. |
+| Keep the button on `interrupted` and offer a retry | The device can dictate as far as it says; only this listen did not work. |
+| Call `Speech.cancel()` when the screen is disposed, and `stop` on a `WakeListen` | The microphone otherwise stays open and calls back into the closed screen. |
 | Run one listen at a time | A second `Speech.listen` cancels the first without a callback, its last words included. |
 | Do not wait for a callback after `Speech.cancel()` | None follows; reset the state where you cancel. |
+| Act on `onCommand`, never on `onWake`, and follow `state` | `onWake` comes before the phrase is certain, and a call that is cut off gets neither `onCommand` nor `onDismiss`. |
+| Pause the wake while the app speaks its answer | It may hear itself. |
 | Do not fall back to another recogniser where this one refuses | It may send the audio to a server, which is what the refusal prevents. |
 
 ## Dependencies
@@ -162,7 +198,7 @@ Rules for an agent writing code against this package. Each one is a mistake that
 
 ## Links
 
-- [Documentation](https://anilcancakir.com/magic/docs/speech/getting-started/installation): installation, `Speech` and testing
+- [Documentation](https://anilcancakir.com/magic/docs/speech/getting-started/installation): installation, `Speech`, the wake phrase and testing
 - [API reference](https://pub.dev/documentation/magic_speech/latest/)
 - [llms.txt](llms.txt) and the [agent skill](skills/magic-speech/SKILL.md) for AI coding agents: `npx skills add anilcancakir/magic_speech`
 - [Changelog](CHANGELOG.md)

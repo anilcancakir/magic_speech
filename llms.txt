@@ -1,6 +1,6 @@
 # magic_speech
 
-> On-device speech to text for dictation in Flutter apps on Android and iOS: the `Speech` facade checks that the phone recognises a locale itself, opens the microphone, hands over the words and refuses where the audio would have to leave the device. `Speech.fake` stands in for the phone in a test.
+> On-device speech to text for Flutter apps on Android, iOS and macOS: the `Speech` facade checks that the device recognises a locale itself, dictates with `Speech.listen` or waits for the app's own phrase with `Speech.wake`, and refuses where the audio would have to leave the device. `Speech.fake` stands in for the device in a test.
 
 **Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: magic (`MagicPlatform.isTvOS` only); dowel runs the installer. Needs no provider and no Magic boot; the dependencies of `magic` (`go_router`, `dio`, `flutter_secure_storage` and others) must fit the app's versions.
 
@@ -10,13 +10,15 @@
 flutter pub add magic_speech
 ```
 
-Add `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` to `ios/Runner/Info.plist`. Android needs nothing. There is no provider to register.
+- iOS: add `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` to `ios/Runner/Info.plist`.
+- macOS: add the same two to `macos/Runner/Info.plist`, and `com.apple.security.device.audio-input` to both `macos/Runner/DebugProfile.entitlements` and `macos/Runner/Release.entitlements`.
+- Android: nothing. There is no provider to register.
 
 ```dart
 import 'package:magic_speech/magic_speech.dart';
 
 Future<void> dictate(void Function(String text) write) async {
-  if (!await Speech.isSupported('en_US')) return; // The phone cannot do it itself.
+  if (!await Speech.isSupported('en_US')) return; // The device cannot do it itself.
 
   await Speech.listen(
     localeId: 'en_US',
@@ -29,47 +31,68 @@ Future<void> dictate(void Function(String text) write) async {
 
 ## API
 
-- `Speech.isSupported(String localeId)` returns `Future<bool>`: whether the device itself recognises the language (`en_US`, `tr_TR`). No permission prompt. iOS answers per language, without the region, and Android 13 and later per installed language and region; Android 12 answers for the phone as a whole; false below Android 12, on the web and on every other platform.
+- `Speech.isSupported(String localeId)` returns `Future<bool>`: whether the device itself recognises the language (`en_US`, `tr_TR`). No permission prompt. iOS and macOS answer per language, without the region, and Android 13 and later per installed language and region; Android 12 answers for the phone as a whole; false below Android 12, on the web, on tvOS and on Windows and Linux.
 - `Speech.hasPermission()` returns `Future<bool>` and asks nothing.
-- `Speech.prepare()` returns `Future<SpeechPermission>` (`granted`, `denied`, `unavailable`, `interrupted`) and asks the first time: for the microphone, and on iOS for speech recognition too. `unavailable` includes an iOS restriction (Screen Time, a managed device) on speech recognition; `interrupted` is a prompt Android cancelled or could not show.
-- `Speech.listen({localeId, onWords, onFailure, onDone, listenFor, pauseFor})` opens the microphone. `onWords(String words, bool isFinal)` gets everything heard so far; `isFinal` is true at most once, last. `listenFor` defaults to 60 seconds and `pauseFor` to 4 seconds, the silence before the first word included. It checks support and calls `prepare` itself.
+- `Speech.prepare()` returns `Future<SpeechPermission>` (`granted`, `denied`, `unavailable`, `interrupted`) and asks the first time: for the microphone, and on iOS and macOS for speech recognition too. `unavailable` includes a restriction (Screen Time, a managed device) on an iPhone or a Mac; `interrupted` is a prompt Android cancelled or could not show.
+- `Speech.listen({localeId, onWords, onFailure, onDone, onOpen, onLevel, options})` opens the microphone. `onWords(String words, bool isFinal)` gets everything heard so far; `isFinal` is true at most once, last. `onOpen()` runs once the microphone is open, `onLevel(double level)` about ten times a second (0 to 1). It checks support and calls `prepare` itself.
 - `Speech.stop()` closes the microphone; the final words and `onDone` still arrive, within two and a half seconds. `Speech.cancel()` closes it and throws away what was heard.
 - A listen ends exactly once, with `onDone` or `onFailure(SpeechFailure)`, unless `cancel` or a second `listen` ends it first: then no callback follows.
-- A silence, `listenFor`, leaving the app, and on iOS a phone call or a changed headset, end a listen with the words so far as the final ones, then `onDone`; without words it is `nothingHeard`.
-- `SpeechFailure`: `nothingHeard` (the microphone closed by itself without words), `permissionDenied`, `unavailable` (this phone cannot recognise the locale on the device, or a restriction rules it out: hide the button), `interrupted` (it could not start this time or broke off: offer a retry).
-- `Speech.fake({supported, permission, granted})` returns a `FakeSpeech` until `Speech.unfake()`. Drive it with `hear(words, isFinal: true)`, `fail(SpeechFailure)` and `finish()` (each throws a `StateError` without a running listen); read `listenedLocales`, `prepareCount`, `stopCount`, `cancelCount`, `isListening`; assert with `assertPrepared()`, `assertListened(localeId)`, `assertNothingListened()`, `assertStopped()`, `assertCancelled()`.
+- A silence (unless `endOnSilence` is false), `listenFor`, leaving the app, on iOS a phone call or a changed headset, and on macOS a changed input device, end a listen with the words so far as the final ones, then `onDone`; without words it is `nothingHeard`.
+- `SpeechFailure`: `nothingHeard` (the microphone closed by itself without words), `permissionDenied`, `unavailable` (this device cannot recognise the locale itself, or a restriction rules it out: hide the button), `interrupted` (it could not start this time or broke off: offer a retry).
+- `SpeechOptions` (for `options`, `speech` and `Speech.defaults`; a field left out takes the default, then the built-in value): `listenFor` (60 s), `pauseFor` (4 s), `endOnSilence` (true) on all platforms and listens only; `hints` (none; iOS and macOS at most 100, Android 13+ best effort); `punctuation` (false; iOS 16+, macOS 13+, Android 13+ best effort); `task` (`SpeechTask.dictation`, `search` or `confirmation`; iOS, macOS); `maskOffensiveWords` (device default; Android 13+ best effort); `otherAudio` (`OtherAudio.pause`, `duck` or `mix`; iOS); `bluetooth` (true; iOS); `haptics` (false; iOS).
+- Push to talk: `options: SpeechOptions(endOnSilence: false)`, `listen` on press, `stop` on release. On Android a recognition still ends on a silence of its own; the package starts the next one and joins the text, and what is said in the short gap is lost.
+
+## Wake phrase
+
+- `Speech.isWakeSupported(String localeId)` returns `Future<bool>`: iOS and macOS as `isSupported`; Android 13 and later with the language installed for the on-device recogniser; false elsewhere.
+- `Speech.wake({phrases, localeId, onWake, onCommand, onFailure, onWords, onDismiss, onLevel, options, speech})` returns `Future<WakeListen>`. `onWake(WakeMatch{phrase, heard})` comes at once on a partial text; `onCommand(WakeCommand{phrase, words})` after the silence that ends the command (empty words for the phrase alone); `onDismiss()` when it was not the phrase after all; `onFailure` at most once, when the wake ended by itself.
+- `WakeListen`: `state` (`ValueListenable<WakeState>`: `opening`, `waiting`, `woken`, `paused`, `ended`), `pause()`, `resume()`, `stop()`.
+- `WakeOptions`: `silence` (700 ms), `commandWithin` (4 s), `commandFor` (20 s), `eager` (true), `strict` (false), `aliases` (none); all on every platform with a wake. `speech` takes `SpeechOptions`, without `listenFor`, `pauseFor` and `endOnSilence`.
+- Phrases: an opener and a name of two or more syllables. A phrase the recogniser writes as one word (`heynova`) is taken too; `aliases` are for other spellings (`{'Hey Kalem': ['Hey Kelem']}`), which `WakeMatch.heard` shows while testing. An empty list, or a phrase without a letter or digit, throws `ArgumentError`.
+- A wake listens only while the app is on screen. Leaving pauses it and coming back resumes it; a `listen` pauses it. A call cut off that way gets neither `onCommand` nor `onDismiss`: follow `state`.
+- On Android a recogniser that never reads the audio it is given fails the wake with `unavailable`, and `isWakeSupported` answers false until the app restarts.
+
+## Testing API
+
+- `Speech.fake({supported, wakeSupported, permission, granted})` returns a `FakeSpeech` until `Speech.unfake()`.
+- Listen: `hear(words, isFinal: true)`, `level(double)`, `fail(SpeechFailure)`, `finish()` (each throws a `StateError` without a running listen).
+- Wake: `hearWake(words, closes: ..., isFinal: ...)`; a fake wake runs real timers, so use `testWidgets` and `pump`.
+- Read `listenedLocales`, `listenedOptions`, `wakeRequests`, `prepareCount`, `stopCount`, `cancelCount`, `isListening`; assert with `assertPrepared()`, `assertListened(localeId)`, `assertNothingListened()`, `assertWakeListened(phrase)`, `assertStopped()`, `assertCancelled()`.
 
 ## Platforms
 
-- Android 12 (API 31) and later with an on-device recogniser, and iOS 15.0 and later where `supportsOnDeviceRecognition` is true for the locale. Older Android versions run the app and answer "not supported".
-- Who keeps the audio on the phone: on iOS the system, through `requiresOnDeviceRecognition`; on Android the recogniser of `createOnDeviceSpeechRecognizer` itself, the only one the package uses.
-- Web, macOS, Windows, Linux and tvOS (which Flutter reports as iOS) never call the native half: `isSupported` answers false, `prepare` answers `unavailable` and `listen` fails with `unavailable`.
+- Android 12 (API 31) and later with an on-device recogniser (wake: 13), and iOS 15.0 and later and macOS 12.0 and later where `supportsOnDeviceRecognition` is true for the locale. Older Android versions run the app and answer "not supported".
+- Who keeps the audio on the device: on iOS and macOS the system, through `requiresOnDeviceRecognition`; on Android the recogniser of `createOnDeviceSpeechRecognizer` itself, the only one the package uses.
+- Web, Windows, Linux and tvOS (which Flutter reports as iOS) never call the native half: `isSupported` answers false, `prepare` answers `unavailable` and `listen` fails with `unavailable`.
 - The package's `AndroidManifest.xml` carries `RECORD_AUDIO`, the `android.speech.RecognitionService` query and the microphone as an optional feature.
 
 ## Rules for agents
 
 - Import only `package:magic_speech/magic_speech.dart`; everything under `src/` is private.
-- Offer the microphone only while `Speech.isSupported` is true. There is no network fallback and no option for one.
-- Add both iOS usage strings in the app's own words; iOS ends an app that asks without them.
+- Offer the microphone only while `Speech.isSupported` is true, and the wake only while `Speech.isWakeSupported` is. There is no network fallback and no option for one.
+- Add both usage strings on iOS and macOS in the app's own words; the system ends an app that asks without them. Add the macOS entitlement.
 - Replace the field's text on each `onWords`; do not append to it.
 - Handle `SpeechFailure.unavailable` even after `isSupported` was true, and hide the button then: on Android 12 a language that is not installed is found out only by the listen, as `interrupted` when the recogniser does not name the reason.
 - Keep the button on `SpeechFailure.interrupted` and offer a retry: only this listen did not work.
-- Call `Speech.cancel()` in `dispose`, and reset your own state there: nothing is called back.
+- Call `Speech.cancel()` in `dispose`, and reset your own state there: nothing is called back. Call `stop` on a `WakeListen` there too.
 - Run one listen at a time: a second `Speech.listen` cancels the first without a callback, its last words included.
+- Show a light on `onWake` and act only on `onCommand`.
+- Pause the wake while the app speaks its own answer, or it may hear itself.
 - Do not fall back to another recogniser where this one refuses: it may send the audio to a server.
-- On iOS a listen takes the audio session: a sound the app plays stops and does not resume by itself, and other apps' audio pauses.
+- On iOS a listen takes the audio session: a sound the app plays stops and does not resume by itself, and other apps' audio pauses unless `otherAudio` is `duck` or `mix`.
 - The package logs no words, no audio and no locale.
-- In tests, call `Speech.fake()` and put it back with `Speech.unfake()` in `tearDown`: it is a static.
+- In tests, call `Speech.fake()` and put it back with `Speech.unfake()` in `tearDown`: it is a static, and so is `Speech.defaults`.
 
 ## Docs
 
-- [Installation](https://anilcancakir.com/magic/docs/speech/getting-started/installation.md): install, requirements, the iOS usage strings, a short check.
-- [Speech](https://anilcancakir.com/magic/docs/speech/basics/speech.md): support, permission, listening, how a listen ends, privacy, gotchas.
-- [Testing](https://anilcancakir.com/magic/docs/speech/guides/testing.md): `Speech.fake`, playing words, assertions.
+- [Installation](https://anilcancakir.com/magic/docs/speech/getting-started/installation.md): install, requirements, the usage strings and entitlement, a short check.
+- [Speech](https://anilcancakir.com/magic/docs/speech/basics/speech.md): support, permission, listening, options, push to talk, how a listen ends, privacy, gotchas.
+- [Wake Phrase](https://anilcancakir.com/magic/docs/speech/basics/wake-phrase.md): phrases, a call, options, states, pausing, failures, privacy, gotchas.
+- [Testing](https://anilcancakir.com/magic/docs/speech/guides/testing.md): `Speech.fake`, playing words and a wake, assertions.
 
 ## Links
 
-- [README](https://github.com/anilcancakir/magic_speech/blob/master/README.md): install, listening, privacy, the agent rules table.
+- [README](https://github.com/anilcancakir/magic_speech/blob/master/README.md): install, listening, the wake phrase, privacy, the agent rules table.
 - [API reference](https://pub.dev/documentation/magic_speech/latest/): generated from the doc comments.
 - [Changelog](https://github.com/anilcancakir/magic_speech/blob/master/CHANGELOG.md): what changed in each version.
 - [Source](https://github.com/anilcancakir/magic_speech): issues and pull requests.
