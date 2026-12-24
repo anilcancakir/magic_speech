@@ -37,8 +37,8 @@ abstract interface class WakeListen {
   Future<void> pause();
 
   /// Opens the microphone again after [pause], and completes once it is open or
-  /// the attempt failed. An attempt that fails is made twice more, a second
-  /// apart, before the wake ends with `onFailure`. While the app is away or a
+  /// the attempt failed. While something else holds the microphone, the wake
+  /// stays [WakeState.opening] and tries again. While the app is away or a
   /// `Speech.listen` runs, the wake opens after that.
   Future<void> resume();
 

@@ -832,38 +832,49 @@ void main() {
       expect(heard, <String>['wake Hey Kalem (Hey Kalem bir)', 'words bir']);
     });
 
-    testWake('ends the wake after three refusals in a row', (
+    // A phone call holds the microphone for minutes.
+    testWake('is asked for less and less often, until it opens', (
       WidgetTester tester,
     ) async {
       final WakeListen listening = await wake();
       phone.broken = 'wake';
       await phone.end(id: phone.lastWakeId);
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump(const Duration(seconds: 1));
-      expect(phone.wakes, hasLength(3));
-      expect(listening.state.value, WakeState.opening);
-      expect(heard, isEmpty);
+      int asked = 1;
+      for (final int seconds in <int>[1, 2, 4, 8, 8, 8]) {
+        await tester.pump(
+          Duration(seconds: seconds) - const Duration(milliseconds: 1),
+        );
+        expect(phone.wakes, hasLength(asked));
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(phone.wakes, hasLength(++asked));
+        expect(listening.state.value, WakeState.opening);
+      }
 
-      await tester.pump(const Duration(seconds: 1));
-      expect(phone.wakes, hasLength(4));
-      expect(listening.state.value, WakeState.ended);
-      expect(heard, <String>['interrupted']);
+      phone.broken = null;
+      await tester.pump(const Duration(seconds: 8));
+      expect(listening.state.value, WakeState.waiting);
+      expect(heard, isEmpty);
     });
 
-    testWake('counts the refusals anew once it opened', (
+    // Android opens the microphone during a call, and takes it away again.
+    testWake('waits longer too when it closes right after it opened', (
       WidgetTester tester,
     ) async {
-      final WakeListen listening = await wake();
-      for (int time = 0; time < 2; time++) {
-        phone.broken = 'wake';
-        await phone.end(id: phone.lastWakeId);
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump(const Duration(seconds: 1));
-        phone.broken = null;
-        await tester.pump(const Duration(seconds: 1));
-        expect(listening.state.value, WakeState.waiting);
-      }
-      expect(heard, isEmpty);
+      await wake();
+      await phone.end(id: phone.lastWakeId);
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.wakes, hasLength(2));
+
+      await phone.end(id: phone.lastWakeId);
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.wakes, hasLength(2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.wakes, hasLength(3));
+
+      await tester.pump(const Duration(seconds: 5));
+      await phone.end(id: phone.lastWakeId);
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.wakes, hasLength(4));
     });
 
     for (final String failure in <String>['permissionDenied', 'unavailable']) {

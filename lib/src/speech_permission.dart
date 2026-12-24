@@ -8,7 +8,8 @@ enum SpeechPermission {
 
   /// There is nothing to allow or refuse: the phone has no speech recogniser to
   /// ask for, a restriction on the phone (Screen Time, a managed device) rules
-  /// speech recognition out on iOS, or the platform is not Android or iOS.
+  /// speech recognition out on iOS and macOS, or it is another platform than
+  /// Android, iOS and macOS.
   unavailable,
 
   /// Android closed the prompt before the person answered it, or had no screen

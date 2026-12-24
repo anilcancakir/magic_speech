@@ -77,8 +77,8 @@ abstract final class Speech {
   ///
   /// A silence (unless [SpeechOptions.endOnSilence] is false),
   /// [SpeechOptions.listenFor] and leaving the app close the microphone too,
-  /// and so do a phone call and a changed microphone on iOS. The words so far
-  /// are then the final ones; without any the listen fails with
+  /// and so do a phone call on iOS and a changed microphone on iOS and macOS. The
+  /// words so far are then the final ones; without any the listen fails with
   /// [SpeechFailure.nothingHeard]. The phone may close it sooner than either
   /// timer.
   ///
@@ -156,8 +156,8 @@ abstract final class Speech {
   ///
   /// Leaving the app pauses the wake and coming back resumes it, unless the app
   /// had paused it itself. A microphone that closes for a passing reason, a
-  /// phone call for one, opens again after a second; three refusals in a row
-  /// end the wake with [onFailure].
+  /// phone call for one, opens again: the wake is [WakeState.opening] and tries
+  /// after a second, then less often, at least every eight seconds.
   ///
   /// - [phrases] work best with an opener and a name of two syllables or more
   ///   ("Hey Kalem"). An empty list, or a phrase without a letter or digit,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -85,9 +86,18 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   /// How long a round that was ended may still bring its final text.
   static const Duration _finalTextWithin = Duration(milliseconds: 2500);
 
-  static const Duration _reopenAfter = Duration(seconds: 1);
+  /// How long a closed microphone is left alone, longer each time it does not
+  /// stay open. The last one counts from then on.
+  static const List<Duration> _reopenAfter = <Duration>[
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+  ];
 
-  static const int _refusalsAllowed = 3;
+  /// How long a microphone has to stay open before the next one that closes
+  /// counts as the first.
+  static const Duration _steadyAfter = Duration(seconds: 5);
 
   final WakePhone _phone;
   final WakeRequest _request;
@@ -115,7 +125,12 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   _Call? _call;
 
   Timer? _reopening;
-  int _refusals = 0;
+
+  /// The reopenings since the microphone last stayed open.
+  int _reopenings = 0;
+
+  /// Runs until the microphone has stayed open.
+  Timer? _steady;
 
   WakeOptions get _options => _request.options;
 
@@ -216,24 +231,26 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
 
     microphone.isOpen = true;
     _hadMicrophone = true;
-    _refusals = 0;
+    _steady = Timer(_steadyAfter, () => _reopenings = 0);
     _become(WakeState.waiting);
   }
 
   void _refused(SpeechFailure refusal) {
     // Only an interruption may pass, and the first attempt answers the app's
     // own call.
-    if (!_firstAttempt.isCompleted ||
-        refusal != SpeechFailure.interrupted ||
-        ++_refusals == _refusalsAllowed) {
+    if (!_firstAttempt.isCompleted || refusal != SpeechFailure.interrupted) {
       return _fail(refusal);
     }
 
     _reopenLater();
   }
 
+  /// A phone call holds the microphone for minutes, so there is no last try.
   void _reopenLater() {
-    _reopening = Timer(_reopenAfter, () {
+    final Duration after =
+        _reopenAfter[min(_reopenings, _reopenAfter.length - 1)];
+    _reopenings++;
+    _reopening = Timer(after, () {
       _reopening = null;
       unawaited(_open());
     });
@@ -245,7 +262,8 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
   Future<void>? _letGo() {
     _reopening?.cancel();
     _reopening = null;
-    _refusals = 0;
+    _reopenings = 0;
+    _steady?.cancel();
     _dropCall();
 
     final WakeMicrophone? microphone = _microphone;
@@ -322,6 +340,7 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
     // The phone closed it, so nothing asks for that again.
     _microphone!.isWanted = false;
     _microphone = null;
+    _steady?.cancel();
     _dropCall();
 
     failure == null ? _reopenLater() : _fail(failure);

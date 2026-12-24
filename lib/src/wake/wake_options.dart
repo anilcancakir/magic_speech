@@ -37,7 +37,7 @@ class WakeOptions {
   final bool strict;
 
   /// Other whole spellings of a phrase, keyed by the phrase as it is given to
-  /// `Speech.wake`: `{'Hey Kalem': ['Ey Kalem']}`. For a phrase the phone
+  /// `Speech.wake`: `{'Hey Kalem': ['Hey Kelem']}`. For a phrase the phone
   /// tends to write differently. A key that is no phrase of the wake has no
   /// effect.
   final Map<String, List<String>> aliases;
