@@ -83,7 +83,7 @@ room.clock.isTakingCommand = true
 room.hear(still, for: 3)
 room.hear(text: "hey")
 step = room.hear(still, for: 3)
-expect(near(step, .finish, after: 0.7), "a text from a voice too soft for the gate counts", step)
+expect(near(step, .finish, after: 1.4), "a text from a voice too soft for the gate counts", step)
 
 room = Room()
 room.hear(still, for: 1)
@@ -93,12 +93,20 @@ room.hear(text: "hey pencil")
 room.clock.isTakingCommand = true
 for words in ["turn", "turn on", "turn on the", "turn on the lights"] {
   room.hear(text: "hey pencil " + words)
-  step = room.hear(still, for: 0.5)
+  // The recogniser took up to 1.2 s from one text to the next.
+  step = room.hear(still, for: 1.2)
   if step.0 != .goOn { break }
 }
 expect(step.0 == .goOn, "a soft command is not cut, whatever banged before it", step)
 step = room.hear(still, for: 3)
-expect(near(step, .finish, after: 0.2), "and ends 0.7 s after its last word", step)
+expect(near(step, .finish, after: 0.2), "and ends 1.4 s after its last word", step)
+
+room = Room()
+room.clock = RoundClock(silence: 0)
+room.clock.begin(at: room.now)
+room.clock.isTakingCommand = true
+step = room.hear(still, for: 3)
+expect(step.0 == .goOn, "without any silence a round still waits for a word", step)
 
 // MARK: - A room too loud to tell
 

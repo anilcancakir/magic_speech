@@ -256,7 +256,7 @@ class WakeSession with WidgetsBindingObserver implements WakeListen {
     _reopenings++;
     _reopening = Timer(after, () {
       _reopening = null;
-      unawaited(_open());
+      unawaited(_opening = _open());
     });
     _become(WakeState.opening);
   }

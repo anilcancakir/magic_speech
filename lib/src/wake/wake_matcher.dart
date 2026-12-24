@@ -100,7 +100,7 @@ class WakeMatcher {
 
   /// Where the name stood when the open phrase last lit, and for which phrase. A
   /// revision may put words before it.
-  ({int place, String phrase})? _lit;
+  _Place? _lit;
 
   String? _confirmed;
 
@@ -134,7 +134,7 @@ class WakeMatcher {
   WakeStanding _match(String text, {required bool closes}) {
     final List<_Word> found = _found(text);
     final _Place? at = _phraseIn(found, closes: closes);
-    final String? lit = _lit?.phrase;
+    final String? lit = _lit?.spelling.phrase;
     if (closes) _lit = null;
 
     if (at == null) {
@@ -162,7 +162,7 @@ class WakeMatcher {
   _Place? _phraseIn(List<_Word> found, {required bool closes}) {
     final _Place? light = _lightIn(found);
     if (light != null) {
-      _lit = (place: light.place, phrase: light.spelling.phrase);
+      _lit = light;
       if (!closes) return light;
     }
 
@@ -209,9 +209,9 @@ class WakeMatcher {
   String _withoutPhrase(String text, {required bool closes}) {
     final List<_Word> found = _found(text);
     final _Place? at = _phraseIn(found, closes: closes);
+    final int openerLength = _lit?.spelling.opener.length ?? 0;
     if (closes) _lit = null;
 
-    final int openerLength = at?.spelling.opener.length ?? 0;
     if (at == null || openerLength == 0 || at.place > openerLength) {
       return text.trim();
     }

@@ -33,14 +33,15 @@ internal class CommandEnd(
         answer: SilenceGate.Answer,
         now: Long,
     ): Boolean {
-        val unchangedMs = wordsAt?.let { now - it } ?: 0
+        // Where only the words tell, it takes twice the silence: the recogniser
+        // may rest for a second while somebody talks.
+        val isSettled = wordsAt?.let { now - it >= 2 * silenceMs } ?: false
 
         return when (answer) {
             SilenceGate.Answer.Speaking -> false
             is SilenceGate.Answer.Quiet ->
-                answer.seconds * 1000 >= silenceMs && (isVoiceHeard() || unchangedMs >= silenceMs)
-            // The words tell what the loudness cannot.
-            SilenceGate.Answer.CannotTell -> unchangedMs >= 2 * silenceMs
+                answer.seconds * 1000 >= silenceMs && (isVoiceHeard() || isSettled)
+            SilenceGate.Answer.CannotTell -> isSettled
         }
     }
 

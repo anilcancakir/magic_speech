@@ -69,7 +69,7 @@ Call `isWakeSupported` before you offer the wake. A device may support a listen 
 | Android 12 and older | `false` |
 | Web, Windows, Linux, tvOS | `false` |
 
-On Android the person installs a language in the system settings or in the system's own download dialog; the package downloads none. A recogniser that never reads the audio it is given makes the wake fail with `unavailable`, and `isWakeSupported` answers `false` until the app restarts.
+On Android the person installs a language in the system settings or in the system's own download dialog; the package downloads none. A phone too busy to name its languages within two seconds answers `true`, and the wake fails with `unavailable` if the language is missing. A recogniser that never reads the audio it is given makes the wake fail with `unavailable`, and `isWakeSupported` answers `false` until the app restarts.
 
 <a name="phrases"></a>
 ## Phrases
@@ -100,9 +100,9 @@ A call runs from the phrase to its command:
 3. A silence ends it and `onCommand` hands it over. After the phrase alone the wake waits `commandWithin` for a word, and `commandFor` ends a call that lasts too long.
 4. When the closing text shows that it was not the phrase, `onDismiss` runs instead of `onCommand`.
 
-So show a light on `onWake`, and act only on `onCommand`. A call is recognised best after a short pause; in the middle of unbroken talk it may be missed.
+So show a light on `onWake`, and act only on `onCommand`. A call is recognised best after a short pause; in the middle of unbroken talk, or in loud noise, it may be missed. When the device writes the phrase another way there, add that spelling as an [alias](#phrases).
 
-The recogniser may also take the phrase out of its partial texts and write it again in the closing one. Such a call is dismissed, then wakes once more and hands over the whole command, however long it is.
+The recogniser may also take the phrase out of its partial texts and write it again in the closing one. Such a call is dismissed, then wakes once more and hands over what was said up to the next short pause, whatever `silence` and `commandFor` say.
 
 The phrase said once more after the phrase alone is not part of the command: "Hey Nova", a pause, "Hey Nova, lights off" brings "lights off". A phrase of one word stays, since it may be the first word of the command.
 
@@ -115,7 +115,7 @@ A call that is cut off by `pause`, by a `listen`, by leaving the app or by a mic
 
 | Field | Built in | Meaning |
 |:------|:---------|:--------|
-| `silence` | 700 milliseconds | The silence after the last word that ends the command. The device measures it, best effort in a noisy room |
+| `silence` | 700 milliseconds | The silence after the last word that ends the command. The device measures it; in a noisy room or with a very soft voice it takes about twice as long |
 | `commandWithin` | 4 seconds | How long the wake waits for a command after the phrase alone |
 | `commandFor` | 20 seconds | The longest a call lasts, from the moment the phrase was heard. The words so far are the command then |
 | `eager` | `true` | The first letters of the name, at least three, are enough to wake. It wakes sooner and is dismissed more often. No effect on a phrase of one word |

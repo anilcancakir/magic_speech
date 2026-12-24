@@ -34,8 +34,16 @@ class CommandEndTest {
 
         assertFalse("the gate missed this voice", end.isReached(quiet(4.0), now = 5100))
         end.hearWords(at = 5500)
-        assertFalse(end.isReached(quiet(5.0), now = 6100))
-        assertTrue(end.isReached(quiet(5.1), now = 6200))
+        assertFalse(end.isReached(quiet(5.8), now = 6800))
+        assertTrue(end.isReached(quiet(5.9), now = 6900))
+    }
+
+    @Test
+    fun `without any silence it still waits for a word`() {
+        val atOnce = CommandEnd(silenceMs = 0)
+
+        assertFalse(atOnce.isReached(quiet(3.0), now = 3000))
+        assertFalse(atOnce.isReached(SilenceGate.Answer.CannotTell, now = 3000))
     }
 
     @Test

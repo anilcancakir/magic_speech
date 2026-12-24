@@ -128,13 +128,15 @@ struct RoundClock {
     return text.since - voiceAt < RoundClock.wordsWithin
   }
 
+  /// Where only the text tells, it takes twice the silence: the recogniser may
+  /// rest for a second while somebody talks.
   private func isCommandOver(at now: TimeInterval) -> Bool {
-    let unchanged = text.map { now - $0.since } ?? 0
+    let isSettled = text.map { now - $0.since >= 2 * silence } ?? false
 
     switch gate.answer {
     case .speaking: return false
-    case .quiet(let seconds): return seconds >= silence && (isVoiceHeard || unchanged >= silence)
-    case .cannotTell: return unchanged >= 2 * silence
+    case .quiet(let seconds): return seconds >= silence && (isVoiceHeard || isSettled)
+    case .cannotTell: return isSettled
     }
   }
 

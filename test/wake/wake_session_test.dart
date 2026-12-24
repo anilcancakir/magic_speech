@@ -869,6 +869,25 @@ void main() {
       expect(heard, <String>['wake Hey Kalem (Hey Kalem bir)', 'words bir']);
     });
 
+    testWake('is waited for by a resume while it opens again', (
+      WidgetTester tester,
+    ) async {
+      final WakeListen listening = await wake();
+      phone.gates['wake'] = Completer<void>();
+      await phone.end(id: phone.lastWakeId);
+      await tester.pump(const Duration(seconds: 1));
+      bool isDone = false;
+      final Future<void> resuming = listening.resume().then(
+        (_) => isDone = true,
+      );
+      await phoneAnswers(tester);
+      expect(isDone, isFalse);
+
+      phone.gates['wake']!.complete();
+      await resuming;
+      expect(listening.state.value, WakeState.waiting);
+    });
+
     // A phone call holds the microphone for minutes.
     testWake('is asked for less and less often, until it opens', (
       WidgetTester tester,

@@ -352,6 +352,26 @@ void main() {
     expect(oneWord.hear('Kalem al', closes: true).command, 'Kalem al');
   });
 
+  test('keeps the name also when a one-word phrase shares it', () {
+    for (final (List<String> phrases, List<String> aliases)
+        in <(List<String>, List<String>)>[
+          (<String>['Hey Kalem', 'Kalem'], <String>[]),
+          (<String>['Hey Kalem'], <String>['Kalem']),
+        ]) {
+      for (final String command in <String>['Kalem al', 'Bir kalem al']) {
+        final WakeMatcher matcher = WakeMatcher(
+          phrases: phrases,
+          localeId: 'tr_TR',
+          aliases: <String, List<String>>{'Hey Kalem': aliases},
+        );
+        matcher.hear('Hey Kalem', closes: true);
+
+        expect(matcher.hear(command, closes: false).command, command);
+        expect(matcher.hear(command, closes: true).command, command);
+      }
+    }
+  });
+
   test('forgets everything on reset', () {
     final WakeMatcher matcher = _kalem();
     matcher.hear('Hey Kalem ne haber', closes: true);

@@ -301,8 +301,9 @@ internal class Wake(
         }
 
         private fun hearWords(heard: Heard.Words) {
-            // The recogniser closes the silence behind a phrase as well.
-            if (heard.words.isEmpty() && open.isEmpty()) return
+            // The recogniser closes the silence behind a phrase as well, and a
+            // partial without words says nothing about those before it.
+            if (heard.words.isEmpty() && (open.isEmpty() || !heard.closes)) return
 
             if (heard.words.isNotEmpty() && heard.words != open) said.hearWords(SystemClock.uptimeMillis())
 
