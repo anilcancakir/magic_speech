@@ -9,7 +9,7 @@ when_to_use: "Use when code imports package:magic_speech, touches Speech or Fake
 
 On-device speech to text for a Flutter app on Android and iOS. The `Speech` facade asks the platform whether the phone recognises a locale itself, asks for the permission, opens the microphone and hands over the words. Where the device cannot do it, `Speech.listen` refuses: the audio never goes to a server. `Speech.fake` replaces the phone in a test.
 
-This skill covers `magic_speech` only. It has no widget and no text to speech. The Magic framework is the `magic-framework` skill; this package takes only the tvOS check from `magic` and works in any Flutter app.
+This skill covers `magic_speech` only. It has no widget and no text to speech. The Magic framework is the `magic-framework` skill; this package takes only the tvOS check from `magic`, so the app needs no provider and no Magic boot.
 
 ## Install
 

@@ -2,7 +2,7 @@
 
 > On-device speech to text for dictation in Flutter apps on Android and iOS: the `Speech` facade checks that the phone recognises a locale itself, opens the microphone, hands over the words and refuses where the audio would have to leave the device. `Speech.fake` stands in for the phone in a test.
 
-**Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: magic (`MagicPlatform.isTvOS` only); dowel runs the installer. Works in any Flutter app, without a Magic boot.
+**Stack**: Flutter >=3.47.0 · Dart >=3.13.0 · Runtime deps: magic (`MagicPlatform.isTvOS` only); dowel runs the installer. Needs no provider and no Magic boot; the dependencies of `magic` (`go_router`, `dio`, `flutter_secure_storage` and others) must fit the app's versions.
 
 **Setup**:
 
@@ -41,7 +41,7 @@ Future<void> dictate(void Function(String text) write) async {
 
 ## Platforms
 
-- Android 12 (API 31) and later with an on-device recogniser, and iOS 13.0 and later where `supportsOnDeviceRecognition` is true for the locale. Older Android versions run the app and answer "not supported".
+- Android 12 (API 31) and later with an on-device recogniser, and iOS 15.0 and later where `supportsOnDeviceRecognition` is true for the locale. Older Android versions run the app and answer "not supported".
 - Who keeps the audio on the phone: on iOS the system, through `requiresOnDeviceRecognition`; on Android the recogniser of `createOnDeviceSpeechRecognizer` itself, the only one the package uses.
 - Web, macOS, Windows, Linux and tvOS (which Flutter reports as iOS) never call the native half: `isSupported` answers false, `prepare` answers `unavailable` and `listen` fails with `unavailable`.
 - The package's `AndroidManifest.xml` carries `RECORD_AUDIO`, the `android.speech.RecognitionService` query and the microphone as an optional feature.

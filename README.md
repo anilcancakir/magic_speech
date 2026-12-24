@@ -31,9 +31,9 @@
 | Install | `flutter pub add magic_speech`, then the two iOS usage strings |
 | Import | `package:magic_speech/magic_speech.dart` |
 | Entry points | `Speech` (facade), `SpeechPermission`, `SpeechFailure`, `FakeSpeech` (what `Speech.fake` returns) |
-| Platforms | Android 12 and later, and iOS 13.0 and later. The package builds everywhere else and answers "not supported" there. |
-| Requires | Dart >=3.13, Flutter >=3.47. Works in any Flutter app: there is no provider to register and no Magic boot to wait for. |
-| Dependencies | `magic` (the tvOS check), `dowel` (runs the installer) |
+| Platforms | Android 12 and later, and iOS 15.0 and later. The package builds everywhere else and answers "not supported" there. Through `magic`, a Linux build needs `libsecret-1-dev` and a Windows build the C++ ATL component. |
+| Requires | Dart >=3.13, Flutter >=3.47. The app does not have to be a Magic app: there is no provider to register and no Magic boot to wait for. |
+| Dependencies | `magic` (the tvOS check), `dowel` (runs the installer). `magic` brings its own, such as `go_router`, `dio` and `flutter_secure_storage`, and their versions must fit the app's |
 | License | MIT |
 
 ## Install
