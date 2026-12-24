@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-25
+
 ### Added
 
 - **Initial release, 1.0.0.** On-device speech to text on Android, iOS and macOS, with the package's own native code over `SpeechRecognizer.createOnDeviceSpeechRecognizer` and `SFSpeechRecognizer`: push to talk that writes text (`Speech.listen`) and a wake phrase for hands-free talk (`Speech.wake`). Requires Dart 3.13 and Flutter 3.47.
