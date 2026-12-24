@@ -1,0 +1,19 @@
+name: magic_speech_example
+description: Dictates a sentence with Speech.listen behind a button and shows the words as the phone hears them.
+publish_to: 'none'
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  magic_speech:
+    path: ../
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

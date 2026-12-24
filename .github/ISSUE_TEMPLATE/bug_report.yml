@@ -1,0 +1,70 @@
+name: Bug Report
+description: Report a bug in magic_speech
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A bug is easier to fix when it names the phone, the
+        locale and the call that was wrong: `Speech.isSupported`, `Speech.prepare`,
+        `Speech.listen`, `Speech.stop` or `Speech.cancel`.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What went wrong? Name the callbacks that ran and the ones you expected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: |
+        For example:
+        1. Call `Speech.listen(localeId: 'en_US', ...)`
+        2. Say a sentence and call `Speech.stop()`
+        3. `onDone` runs before the final `onWords`
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Android
+        - iOS
+    validations:
+      required: true
+
+  - type: input
+    id: phone
+    attributes:
+      label: Phone, system version and locale
+      placeholder: "Pixel 9, Android 16, en_US"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: magic_speech Version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: flutter-doctor
+    attributes:
+      label: flutter doctor -v
+      render: shell

@@ -1,0 +1,38 @@
+name: magic_speech
+description: "On-device speech to text for Flutter dictation on Android and iOS: one Speech facade, no network fallback, and a fake for tests."
+version: 1.0.0
+homepage: https://anilcancakir.com/magic/speech
+repository: https://github.com/anilcancakir/magic_speech
+issue_tracker: https://github.com/anilcancakir/magic_speech/issues
+
+topics:
+  - speech-to-text
+  - speech-recognition
+  - magic
+
+environment:
+  sdk: ">=3.13.0 <4.0.0"
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Runs install.yaml through `dart run magic:dowel plugin:install`. The runtime
+  # barrel never imports it.
+  dowel: ^1.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  plugin:
+    platforms:
+      # The recognisers on the `magic_speech` channel. Every other platform
+      # answers false from Dart and never opens it.
+      android:
+        package: com.anilcancakir.magic_speech
+        pluginClass: MagicSpeechPlugin
+      ios:
+        pluginClass: MagicSpeechPlugin
