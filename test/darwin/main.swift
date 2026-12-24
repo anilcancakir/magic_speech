@@ -25,7 +25,7 @@ func expect(
   if !passed { print("     expected \"\(words)\", got \"\(transcript.words)\"") }
 }
 
-// MARK: - Phrases that iOS marks as closed
+// MARK: - Phrases that the system marks as closed
 
 expect(
   "hello there", marksPhrases: true,
@@ -95,7 +95,7 @@ expect(
 expect(
   "an ice", marksPhrases: true,
   from: [Heard(text: "a nice cream"), Heard(text: "an ice")],
-  "a shorter partial result is a revision where iOS marks phrases")
+  "a shorter partial result is a revision where the system marks phrases")
 
 // MARK: - Phrases that nothing marks
 

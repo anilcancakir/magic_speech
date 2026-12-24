@@ -1,5 +1,5 @@
 name: magic_speech
-description: "On-device speech to text for Flutter dictation on Android and iOS: one Speech facade, no network fallback, and a fake for tests."
+description: "On-device speech to text for Flutter dictation on Android, iOS and macOS: one Speech facade, no network fallback, and a fake for tests."
 version: 1.0.0
 homepage: https://anilcancakir.com/magic/speech
 repository: https://github.com/anilcancakir/magic_speech
@@ -40,3 +40,7 @@ flutter:
         pluginClass: MagicSpeechPlugin
       ios:
         pluginClass: MagicSpeechPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: MagicSpeechPlugin
+        sharedDarwinSource: true

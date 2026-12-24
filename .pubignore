@@ -19,6 +19,7 @@ coverage/
 .dart_tool/packages
 .packages
 build/
+.build/
 
 # Local path wiring (absolute paths on the author's machine)
 pubspec_overrides.yaml

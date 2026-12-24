@@ -35,14 +35,14 @@ jobs:
           fi
 
       # The tag, pubspec.yaml, both native halves and the agent skill must name
-      # one version, or pub.dev, the GitHub Release, the iOS pod, the Android
+      # one version, or pub.dev, the GitHub Release, the pod, the Android
       # library and the skill would each carry a different one.
       - name: Check version stamps
         env:
           TAG: ${{ github.ref_name }}
         run: |
           pubspec="$(awk '/^version:/ { print $2 }' pubspec.yaml)"
-          podspec="$(awk -F"'" '/s\.version/ { print $2 }' ios/magic_speech.podspec)"
+          podspec="$(awk -F"'" '/s\.version/ { print $2 }' darwin/magic_speech.podspec)"
           gradle="$(awk -F'"' '/^version = / { print $2 }' android/build.gradle.kts)"
           skill="$(awk '/^version:/ { print $2; exit }' skills/magic-speech/SKILL.md)"
           if [ "$TAG" != "$pubspec" ] || [ "$TAG" != "$podspec" ] || [ "$TAG" != "$gradle" ] || [ "$TAG" != "$skill" ]; then

@@ -26,6 +26,8 @@ coverage/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+# What SourceKit leaves beside a Package.swift.
+.build/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages

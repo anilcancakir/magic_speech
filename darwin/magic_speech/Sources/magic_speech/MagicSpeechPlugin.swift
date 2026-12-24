@@ -1,8 +1,13 @@
 import AVFoundation
-import Flutter
 import Speech
 
-/// Speech's iOS half, on the `magic_speech` channel.
+#if os(iOS)
+  import Flutter
+#else
+  import FlutterMacOS
+#endif
+
+/// Speech's half on iOS and macOS, on the `magic_speech` channel.
 ///
 /// It opens one microphone at a time and reports what it hears as `words` and
 /// `end`, each with the id of the listen. When a listen ends, and with which
@@ -16,20 +21,29 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
   }
 
   public static func register(with registrar: FlutterPluginRegistrar) {
-    let channel = FlutterMethodChannel(
-      name: "magic_speech",
-      binaryMessenger: registrar.messenger()
-    )
+    #if os(iOS)
+      let messenger = registrar.messenger()
+    #else
+      let messenger = registrar.messenger
+    #endif
+    let channel = FlutterMethodChannel(name: "magic_speech", binaryMessenger: messenger)
     let plugin = MagicSpeechPlugin(channel: channel)
     registrar.addMethodCallDelegate(plugin, channel: channel)
 
     // Only a published plugin is told that its engine goes away.
-    registrar.publish(plugin)
+    #if os(iOS)
+      registrar.publish(plugin)
+    #endif
   }
 
-  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
-    close()
-  }
+  #if os(iOS)
+    public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+      close()
+    }
+  #else
+    /// macOS tells no plugin that its engine goes away, it only lets go of it.
+    deinit { close() }
+  #endif
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
@@ -39,9 +53,7 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     case "isSupported":
       result(Listen.recognizer(for: call.arguments as! String) != nil)
     case "hasPermission":
-      result(
-        SFSpeechRecognizer.authorizationStatus() == .authorized
-          && AVAudioSession.sharedInstance().recordPermission == .granted)
+      result(SFSpeechRecognizer.authorizationStatus() == .authorized && mayRecord)
     case "prepare":
       prepare(result)
     case "listen":
@@ -50,6 +62,8 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
         id: arguments["id"] as! Int,
         localeId: arguments["localeId"] as! String,
         milliseconds: arguments["listenFor"] as! Int,
+        settings: SpeechSettings(arguments),
+        reportsLevels: arguments["levels"] as! Bool,
         result)
     case "stop":
       if current?.id == call.arguments as? Int { current?.stop() }
@@ -62,10 +76,10 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     }
   }
 
-  /// Asks for speech recognition, then for the microphone. iOS shows a prompt
+  /// Asks for speech recognition, then for the microphone. The system shows a prompt
   /// for the one the person has not answered yet, and repeats the answer to the
-  /// other. Speech recognition that a restriction on the phone rules out is
-  /// nothing the person refused, or could allow in the app's settings.
+  /// other. What a restriction on the device rules out is nothing the person
+  /// refused, or could allow in the app's settings.
   private func prepare(_ result: @escaping FlutterResult) {
     SFSpeechRecognizer.requestAuthorization { status in
       DispatchQueue.main.async {
@@ -74,20 +88,44 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
           return
         }
 
-        AVAudioSession.sharedInstance().requestRecordPermission { isGranted in
-          DispatchQueue.main.async { result(isGranted ? "granted" : "denied") }
-        }
+        self.prepareMicrophone(result)
       }
     }
   }
 
+  #if os(iOS)
+    private var mayRecord: Bool { AVAudioSession.sharedInstance().recordPermission == .granted }
+
+    private func prepareMicrophone(_ result: @escaping FlutterResult) {
+      AVAudioSession.sharedInstance().requestRecordPermission { isGranted in
+        DispatchQueue.main.async { result(isGranted ? "granted" : "denied") }
+      }
+    }
+  #else
+    private var mayRecord: Bool {
+      AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    }
+
+    private func prepareMicrophone(_ result: @escaping FlutterResult) {
+      guard AVCaptureDevice.authorizationStatus(for: .audio) != .restricted else {
+        result("unavailable")
+        return
+      }
+
+      AVCaptureDevice.requestAccess(for: .audio) { isGranted in
+        DispatchQueue.main.async { result(isGranted ? "granted" : "denied") }
+      }
+    }
+  #endif
+
   private func listen(
-    id: Int, localeId: String, milliseconds: Int, _ result: @escaping FlutterResult
+    id: Int, localeId: String, milliseconds: Int, settings: SpeechSettings, reportsLevels: Bool,
+    _ result: @escaping FlutterResult
   ) {
     close()
 
-    guard let listen = Listen(id: id, localeId: localeId) else {
-      result(refusal("unavailable", "The phone does not recognise this language on the device."))
+    guard let listen = Listen(id: id, localeId: localeId, settings: settings) else {
+      result(refusal("unavailable", "The device does not recognise this language by itself."))
       return
     }
 
@@ -97,6 +135,11 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     }
     listen.onEnd = { [weak self] failure in
       self?.report(id, "end", ["id": id, "failure": failure as Any], isLast: true)
+    }
+    if reportsLevels {
+      listen.onLevel = { [weak self] level in
+        self?.report(id, "level", ["id": id, "level": level], isLast: false)
+      }
     }
 
     do {

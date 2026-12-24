@@ -29,7 +29,7 @@ jobs:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           TITLE: ${{ github.event.pull_request.title }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-          CODE_PATHS: '^(lib/|android/|ios/|install\.yaml)'
+          CODE_PATHS: '^(lib/|android/|darwin/|install\.yaml)'
         run: |
           # A failing `git diff` must fail the step, not read as "no code changed".
           set -o pipefail
