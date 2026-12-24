@@ -1,6 +1,7 @@
 import '../recognisers/device_recogniser.dart';
 import '../recognisers/speech_recogniser.dart';
 import '../speech_failure.dart';
+import '../speech_options.dart';
 import '../speech_permission.dart';
 import 'fake_speech.dart';
 
@@ -27,6 +28,13 @@ abstract final class Speech {
 
   static SpeechRecogniser get _recogniser => _fake ?? _device;
 
+  /// The options every listen of the app starts from.
+  ///
+  /// A field left null here has the value of [SpeechOptions.builtIn], and the
+  /// `options` of a [listen] win over both. [fake] and [unfake] leave it as it
+  /// is.
+  static SpeechOptions defaults = const SpeechOptions();
+
   /// Whether the phone recognises speech in [localeId] (`tr_TR`, `en_US`) on
   /// the device itself. Asks for no permission.
   ///
@@ -37,7 +45,7 @@ abstract final class Speech {
   /// [listen], which fails with [SpeechFailure.unavailable], or with
   /// [SpeechFailure.interrupted] when the recogniser does not name the language
   /// as the reason. Always false on the web, on tvOS and on every platform but
-  /// Android and iOS.
+  /// Android, iOS and macOS.
   static Future<bool> isSupported(String localeId) =>
       _recogniser.isSupported(localeId);
 
@@ -60,34 +68,41 @@ abstract final class Speech {
   /// second [listen] cancels the first, a stopped one included. Calls [prepare]
   /// itself, so it asks for a permission the app has not asked for.
   ///
-  /// A silence, [listenFor] and leaving the app close the microphone too, and
-  /// so do a phone call and a changed microphone on iOS. The words so far are
-  /// then the final ones; without any the listen fails with
-  /// [SpeechFailure.nothingHeard].
+  /// A silence (unless [SpeechOptions.endOnSilence] is false),
+  /// [SpeechOptions.listenFor] and leaving the app close the microphone too,
+  /// and so do a phone call and a changed microphone on iOS. The words so far
+  /// are then the final ones; without any the listen fails with
+  /// [SpeechFailure.nothingHeard]. The phone may close it sooner than either
+  /// timer.
   ///
-  /// On iOS other apps' audio pauses while the microphone is open, and a sound
-  /// the app itself plays is stopped and does not resume.
+  /// On iOS other apps' audio pauses while the microphone is open, unless
+  /// [SpeechOptions.otherAudio] says otherwise, and a sound the app itself
+  /// plays is stopped and does not resume.
   ///
   /// - [onWords] gets everything heard so far each time, final or not.
   /// - [onDone] runs when the microphone closed. No [onWords] before it means
   ///   that [stop] was called before anything was heard.
-  /// - [listenFor] is the longest the microphone stays open, and [pauseFor] how
-  ///   long a silence closes it, the silence before the first word included.
-  ///   The phone may close it sooner than either.
+  /// - [onOpen] runs once the microphone is open, before any [onWords], and
+  ///   never for a listen that did not get that far.
+  /// - [onLevel] gets how loud the microphone is, from 0 (quiet) to 1 (loud),
+  ///   about ten times a second, and never after the listen ended.
+  /// - [options] win over [defaults], field by field.
   static Future<void> listen({
     required String localeId,
     required SpeechWordsListener onWords,
     required void Function(SpeechFailure failure) onFailure,
     required void Function() onDone,
-    Duration listenFor = const Duration(seconds: 60),
-    Duration pauseFor = const Duration(seconds: 4),
+    void Function()? onOpen,
+    void Function(double level)? onLevel,
+    SpeechOptions? options,
   }) => _recogniser.listen(
     localeId: localeId,
+    options: SpeechOptions.builtIn.mergedWith(defaults).mergedWith(options),
     onWords: onWords,
     onFailure: onFailure,
     onDone: onDone,
-    listenFor: listenFor,
-    pauseFor: pauseFor,
+    onOpen: onOpen,
+    onLevel: onLevel,
   );
 
   /// Closes the microphone. The final words and then `onDone` still arrive,

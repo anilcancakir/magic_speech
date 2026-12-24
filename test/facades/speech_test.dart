@@ -13,6 +13,8 @@ void main() {
       tester.binding.defaultBinaryMessenger,
     );
     final List<String> heard = <String>[];
+    final List<double> levels = <double>[];
+    int opened = 0;
 
     Future<void> listen() {
       return Speech.listen(
@@ -20,6 +22,8 @@ void main() {
         onWords: (String words, bool isFinal) => heard.add(words),
         onFailure: (SpeechFailure failure) => heard.add(failure.name),
         onDone: () => heard.add('done'),
+        onOpen: () => opened++,
+        onLevel: levels.add,
       );
     }
 
@@ -35,6 +39,10 @@ void main() {
       await listen();
       expect(phone.listens.single['listenFor'], 60000);
       expect(phone.listens.single['pauseFor'], 4000);
+      expect(phone.listens.single['levels'], isTrue);
+      expect(opened, 1);
+      await phone.level(0.5);
+      expect(levels, <double>[0.5]);
 
       await Speech.stop();
       await phone.words('hello', isFinal: true);

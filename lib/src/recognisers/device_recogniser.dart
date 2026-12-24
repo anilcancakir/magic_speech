@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:magic/magic.dart' show MagicPlatform;
 
 import '../speech_failure.dart';
+import '../speech_options.dart';
 import '../speech_permission.dart';
 import 'speech_recogniser.dart';
 
@@ -42,7 +43,8 @@ class DeviceRecogniser implements SpeechRecogniser {
       !_isWeb &&
       !MagicPlatform.isTvOS &&
       (defaultTargetPlatform == TargetPlatform.android ||
-          defaultTargetPlatform == TargetPlatform.iOS);
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   Future<T?> _call<T>(String method, [Object? arguments]) async {
     await _introduced;
@@ -88,20 +90,21 @@ class DeviceRecogniser implements SpeechRecogniser {
   @override
   Future<void> listen({
     required String localeId,
+    required SpeechOptions options,
     required SpeechWordsListener onWords,
     required void Function(SpeechFailure failure) onFailure,
     required void Function() onDone,
-    required Duration listenFor,
-    required Duration pauseFor,
+    void Function()? onOpen,
+    void Function(double level)? onLevel,
   }) async {
     final _Listen? previous = _current?..close();
     final _Listen listen = _current = _Listen(
       id: ++_lastId,
+      options: options,
       onWords: onWords,
       onFailure: onFailure,
       onDone: onDone,
-      listenFor: listenFor,
-      pauseFor: pauseFor,
+      onLevel: onLevel,
     );
 
     final SpeechFailure? refusal = await _open(listen, localeId, previous);
@@ -110,8 +113,14 @@ class DeviceRecogniser implements SpeechRecogniser {
 
     listen
       ..isOpen = true
-      ..longest = Timer(listenFor, () => _closeAndAwaitLastWords(listen));
+      ..longest = Timer(
+        options.listenFor!,
+        () => _closeAndAwaitLastWords(listen),
+      );
     _awaitWords(listen);
+
+    // Last, so that an app that throws here leaves the timers running.
+    onOpen?.call();
   }
 
   /// Opens the microphone for [listen] once [previous] let go of it, and
@@ -158,11 +167,21 @@ class DeviceRecogniser implements SpeechRecogniser {
       //    is left to do it.
       _phone.setMethodCallHandler(_heardFromPhone);
       listen.reachedPhone = true;
-      await _call<void>('listen', <String, Object>{
+      final SpeechOptions options = listen.options;
+      await _call<void>('listen', <String, Object?>{
         'id': listen.id,
         'localeId': localeId,
-        'listenFor': listen.listenFor.inMilliseconds,
-        'pauseFor': listen.pauseFor.inMilliseconds,
+        'listenFor': options.listenFor!.inMilliseconds,
+        'pauseFor': options.pauseFor!.inMilliseconds,
+        'endOnSilence': options.endOnSilence,
+        'hints': options.hints,
+        'punctuation': options.punctuation,
+        'task': options.task!.name,
+        'maskOffensiveWords': options.maskOffensiveWords,
+        'otherAudio': options.otherAudio!.name,
+        'bluetooth': options.bluetooth,
+        'haptics': options.haptics,
+        'levels': listen.onLevel != null,
       });
 
       return null;
@@ -228,6 +247,8 @@ class DeviceRecogniser implements SpeechRecogniser {
             report['words']! as String,
             report['isFinal']! as bool,
           );
+        case 'level':
+          listen.onLevel?.call(report['level']! as double);
         case 'end':
           _heardEnd(listen, report['failure'] as String?);
       }
@@ -258,11 +279,13 @@ class DeviceRecogniser implements SpeechRecogniser {
   // Ending a listen
   // ---------------------------------------------------------------------------
 
-  /// Ends [listen] unless words come within its pause.
+  /// Ends [listen] unless words come within its pause, if a silence ends it.
   void _awaitWords(_Listen listen) {
+    if (!listen.options.endOnSilence!) return;
+
     listen.pause?.cancel();
     listen.pause = Timer(
-      listen.pauseFor,
+      listen.options.pauseFor!,
       () => _closeAndAwaitLastWords(listen),
     );
   }
@@ -329,19 +352,19 @@ class DeviceRecogniser implements SpeechRecogniser {
 class _Listen {
   _Listen({
     required this.id,
+    required this.options,
     required this.onWords,
     required this.onFailure,
     required this.onDone,
-    required this.listenFor,
-    required this.pauseFor,
+    required this.onLevel,
   });
 
   final int id;
+  final SpeechOptions options;
   final SpeechWordsListener onWords;
   final void Function(SpeechFailure failure) onFailure;
   final void Function() onDone;
-  final Duration listenFor;
-  final Duration pauseFor;
+  final void Function(double level)? onLevel;
 
   /// Everything heard so far.
   String words = '';

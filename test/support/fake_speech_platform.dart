@@ -70,6 +70,15 @@ class FakeSpeechPlatform {
     });
   }
 
+  /// Reports how loud the microphone of the listen [id] is, the last one unless
+  /// given.
+  Future<void> level(double level, {int? id}) {
+    return _report('level', <String, Object?>{
+      'id': id ?? lastId,
+      'level': level,
+    });
+  }
+
   /// Reports the end of the listen [id], the last one unless given. No
   /// [failure] is a microphone that closed: silence, a call, no match.
   Future<void> end({String? failure, int? id}) {

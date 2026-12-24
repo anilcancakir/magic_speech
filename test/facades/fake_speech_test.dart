@@ -9,9 +9,15 @@ void main() {
     String localeId = 'tr_TR',
     void Function(String words, bool isFinal)? onWords,
     void Function()? onDone,
+    void Function()? onOpen,
+    void Function(double level)? onLevel,
+    SpeechOptions? options,
   }) {
     return Speech.listen(
       localeId: localeId,
+      onOpen: onOpen,
+      onLevel: onLevel,
+      options: options,
       onWords:
           onWords ??
           (String words, bool isFinal) =>
@@ -23,7 +29,68 @@ void main() {
 
   setUp(() => heard = <String>[]);
 
-  tearDown(Speech.unfake);
+  tearDown(() {
+    Speech.unfake();
+    Speech.defaults = const SpeechOptions();
+  });
+
+  test('records the resolved options of every listen, oldest first', () async {
+    final FakeSpeech fake = Speech.fake(supported: false);
+    Speech.defaults = const SpeechOptions(punctuation: true);
+
+    await listen();
+    fake.supported = true;
+    await listen(options: const SpeechOptions(hints: <String>['magic']));
+
+    expect(fake.listenedOptions, <SpeechOptions>[
+      SpeechOptions.builtIn.copyWith(punctuation: true),
+      SpeechOptions.builtIn.copyWith(
+        punctuation: true,
+        hints: <String>['magic'],
+      ),
+    ]);
+  });
+
+  test('onOpen runs when a listen starts', () async {
+    final FakeSpeech fake = Speech.fake();
+
+    await listen(onOpen: () => heard.add('open'));
+    fake.hear('hello');
+
+    expect(heard, <String>['open', 'first hello']);
+  });
+
+  test('onOpen does not run for a refused listen', () async {
+    Speech.fake(permission: SpeechPermission.denied);
+
+    await listen(onOpen: () => heard.add('open'));
+
+    expect(heard, <String>['first permissionDenied']);
+  });
+
+  test('level plays a level until the listen ends', () async {
+    final FakeSpeech fake = Speech.fake();
+    expect(() => fake.level(0.5), throwsStateError);
+
+    await listen(onLevel: (double level) => heard.add('level $level'));
+    fake.level(0.25);
+    await Speech.stop();
+    fake.level(0.5);
+    fake.finish();
+
+    expect(heard, <String>['level 0.25', 'level 0.5', 'first done']);
+    expect(() => fake.level(0.75), throwsStateError);
+  });
+
+  test('level without an onLevel is nothing', () async {
+    final FakeSpeech fake = Speech.fake();
+    await listen();
+
+    fake.level(1);
+
+    expect(heard, isEmpty);
+    expect(fake.isListening, isTrue);
+  });
 
   test('answers support, permission and prepare as told', () async {
     final FakeSpeech fake = Speech.fake();

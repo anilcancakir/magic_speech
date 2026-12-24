@@ -1,5 +1,6 @@
 import '../recognisers/speech_recogniser.dart';
 import '../speech_failure.dart';
+import '../speech_options.dart';
 import '../speech_permission.dart';
 
 /// The phone `Speech.fake` installs: a test says what it answers, plays the
@@ -25,6 +26,7 @@ class FakeSpeech implements SpeechRecogniser {
   bool _granted;
 
   final List<String> _listenedLocales = <String>[];
+  final List<SpeechOptions> _listenedOptions = <SpeechOptions>[];
 
   int _prepareCount = 0;
   int _stopCount = 0;
@@ -35,6 +37,11 @@ class FakeSpeech implements SpeechRecogniser {
   /// The locale of every listen, oldest first, refused ones included.
   List<String> get listenedLocales =>
       List<String>.unmodifiable(_listenedLocales);
+
+  /// The options of every listen, resolved against `Speech.defaults` and the
+  /// built-in values, oldest first, refused ones included.
+  List<SpeechOptions> get listenedOptions =>
+      List<SpeechOptions>.unmodifiable(_listenedOptions);
 
   /// How often the app called `Speech.prepare` itself.
   int get prepareCount => _prepareCount;
@@ -69,20 +76,23 @@ class FakeSpeech implements SpeechRecogniser {
   @override
   Future<void> listen({
     required String localeId,
+    required SpeechOptions options,
     required SpeechWordsListener onWords,
     required void Function(SpeechFailure failure) onFailure,
     required void Function() onDone,
-    required Duration listenFor,
-    required Duration pauseFor,
+    void Function()? onOpen,
+    void Function(double level)? onLevel,
   }) async {
     _listenedLocales.add(localeId);
+    _listenedOptions.add(options);
     _listen = null;
 
     if (!supported) return onFailure(SpeechFailure.unavailable);
 
     switch (_ask()) {
       case SpeechPermission.granted:
-        _listen = _FakeListen(onWords, onFailure, onDone);
+        _listen = _FakeListen(onWords, onFailure, onDone, onLevel);
+        onOpen?.call();
       case SpeechPermission.denied:
         onFailure(SpeechFailure.permissionDenied);
       case SpeechPermission.unavailable:
@@ -127,6 +137,11 @@ class FakeSpeech implements SpeechRecogniser {
 
     if (isNew) listen.onWords(words, false);
   }
+
+  /// Plays how loud the microphone is, from 0 (quiet) to 1 (loud).
+  ///
+  /// Throws a [StateError] when no listen is running.
+  void level(double level) => _running('level').onLevel?.call(level);
 
   /// Ends the listen with [failure]. After `Speech.stop` it ends as [finish]
   /// does: the phone no longer reports a failure to the app then.
@@ -218,11 +233,12 @@ class FakeSpeech implements SpeechRecogniser {
 }
 
 class _FakeListen {
-  _FakeListen(this.onWords, this.onFailure, this.onDone);
+  _FakeListen(this.onWords, this.onFailure, this.onDone, this.onLevel);
 
   final SpeechWordsListener onWords;
   final void Function(SpeechFailure failure) onFailure;
   final void Function() onDone;
+  final void Function(double level)? onLevel;
 
   /// Everything heard so far.
   String words = '';

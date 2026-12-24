@@ -1,0 +1,285 @@
+import 'package:flutter/foundation.dart' show immutable;
+
+/// Where a wake call stands after a report.
+enum WakeStage {
+  /// The current text holds no wake phrase.
+  waiting,
+
+  /// The current partial holds a wake phrase; the close of the phrase decides.
+  lit,
+
+  /// The phrase closed and the wake phrase stood. Stays until
+  /// [WakeMatcher.reset].
+  confirmed,
+
+  /// The phrase closed without what had lit. The next report starts anew.
+  dismissed,
+}
+
+/// The answer to one report of the recogniser.
+@immutable
+class WakeStanding {
+  /// A standing as [WakeMatcher.hear] answers it.
+  const WakeStanding({
+    required this.stage,
+    required this.heard,
+    this.phrase,
+    this.command = '',
+  });
+
+  /// Where the call stands.
+  final WakeStage stage;
+
+  /// The entry of `phrases` that fits, also when an alias matched; null while
+  /// [WakeStage.waiting].
+  final String? phrase;
+
+  /// The text of the report.
+  final String heard;
+
+  /// The words after the wake phrase so far, in their original spelling; empty
+  /// while [WakeStage.waiting] and [WakeStage.dismissed].
+  final String command;
+}
+
+/// Finds a wake phrase in the texts of a speech recogniser.
+///
+/// The recogniser sends growing partial texts for each spoken phrase and then
+/// closes it. A phrase lights on a partial, and only the closing text confirms
+/// it, by the word that stood where the name was. It holds no timer, so the
+/// same reports always lead to the same answers.
+class WakeMatcher {
+  /// A matcher for [phrases] spoken in [localeId], such as `tr_TR`.
+  ///
+  /// The last word of a phrase is its name, the words before it are its opener,
+  /// and an opener `hey` also takes what recognisers write for it. [aliases]
+  /// gives a phrase its other whole spellings. With [eager], the first three or
+  /// more letters of the name light a phrase that has an opener. With [strict],
+  /// the close confirms only at the place that lit and after the opener. Of
+  /// several phrases, the first in the list that fits wins.
+  WakeMatcher({
+    required List<String> phrases,
+    required String localeId,
+    Map<String, List<String>> aliases = const <String, List<String>>{},
+    this._eager = true,
+    this._strict = false,
+  }) : _isTurkish = localeId.toLowerCase().startsWith('tr') {
+    for (final String phrase in phrases) {
+      for (final String spelling in <String>[phrase, ...?aliases[phrase]]) {
+        final List<String> words = <String>[
+          for (final _Word word in _wordsOf(spelling)) word.text,
+        ];
+        _spellings.add(
+          _Spelling(
+            phrase: phrase,
+            opener: words.sublist(0, words.length - 1),
+            name: words.last,
+          ),
+        );
+      }
+    }
+  }
+
+  static final RegExp _word = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+  static const Set<String> _heyAsHeard = <String>{
+    'hey',
+    'hay',
+    'ey',
+    'he',
+    'hei',
+  };
+
+  final bool _isTurkish;
+  final bool _eager;
+  final bool _strict;
+  final List<_Spelling> _spellings = <_Spelling>[];
+
+  /// Where the name stood when the open phrase first lit, and for which phrase.
+  ({int place, String phrase})? _lit;
+
+  String? _confirmed;
+
+  /// The command up to the last closed phrase.
+  String _command = '';
+
+  /// The text of the phrase closed last.
+  String? _closedText;
+
+  /// Takes one report and answers where the call stands after it.
+  ///
+  /// [words] is the whole text of the open phrase, and [closes] says that no
+  /// later report revises it.
+  WakeStanding hear(String words, {required bool closes}) {
+    final WakeStanding standing = _confirmed == null
+        ? _match(words, closes: closes)
+        : _follow(words, closes: closes);
+    if (closes) _closedText = words;
+
+    return standing;
+  }
+
+  /// Forgets everything, for the next round.
+  void reset() {
+    _lit = null;
+    _confirmed = null;
+    _command = '';
+    _closedText = null;
+  }
+
+  WakeStanding _match(String text, {required bool closes}) {
+    final List<_Word> found = _wordsOf(text);
+    final ({_Spelling spelling, int place})? light = _lightIn(found);
+    if (light != null) {
+      _lit ??= (place: light.place, phrase: light.spelling.phrase);
+    }
+
+    final ({int place, String phrase})? lit = _lit;
+    if (closes && lit != null) return _decide(text, found, lit);
+    if (light == null) {
+      return WakeStanding(stage: WakeStage.waiting, heard: text);
+    }
+
+    return WakeStanding(
+      stage: WakeStage.lit,
+      heard: text,
+      phrase: light.spelling.phrase,
+      command: _textAfter(text, found, light.place),
+    );
+  }
+
+  WakeStanding _decide(
+    String text,
+    List<_Word> found,
+    ({int place, String phrase}) lit,
+  ) {
+    _lit = null;
+
+    // A recogniser that revises the closing text may drop one word before the
+    // name, which moves the name one place forward.
+    final List<int> places = <int>[lit.place, if (!_strict) lit.place - 1];
+
+    for (final _Spelling spelling in _spellings) {
+      for (final int place in places) {
+        if (!_standsAt(spelling, found, place)) continue;
+
+        _confirmed = spelling.phrase;
+        _command = _textAfter(text, found, place);
+
+        return WakeStanding(
+          stage: WakeStage.confirmed,
+          heard: text,
+          phrase: _confirmed,
+          command: _command,
+        );
+      }
+    }
+
+    return WakeStanding(
+      stage: WakeStage.dismissed,
+      heard: text,
+      phrase: lit.phrase,
+    );
+  }
+
+  WakeStanding _follow(String text, {required bool closes}) {
+    // A recogniser may close the same phrase twice.
+    final bool isRepeat = closes && text == _closedText;
+    final String command = <String>[
+      _command,
+      if (!isRepeat) text.trim(),
+    ].where((String part) => part.isNotEmpty).join(' ');
+    if (closes) _command = command;
+
+    return WakeStanding(
+      stage: WakeStage.confirmed,
+      heard: text,
+      phrase: _confirmed,
+      command: command,
+    );
+  }
+
+  ({_Spelling spelling, int place})? _lightIn(List<_Word> found) {
+    for (final _Spelling spelling in _spellings) {
+      for (int place = 0; place < found.length; place++) {
+        if (!_hasOpenerBefore(spelling, found, place)) continue;
+
+        final String word = found[place].text;
+        final bool isCutName =
+            _eager &&
+            spelling.opener.isNotEmpty &&
+            word.length >= 3 &&
+            spelling.name.startsWith(word);
+        if (isCutName || word.startsWith(spelling.name)) {
+          return (spelling: spelling, place: place);
+        }
+      }
+    }
+
+    return null;
+  }
+
+  bool _standsAt(_Spelling spelling, List<_Word> found, int place) {
+    if (place < 0 || place >= found.length) return false;
+    if (!found[place].text.startsWith(spelling.name)) return false;
+    if (_strict) return _hasOpenerBefore(spelling, found, place);
+
+    // A longer word before the name is part of a sentence, not a misheard
+    // opener.
+    return place == 0 ||
+        spelling.opener.isEmpty ||
+        found[place - 1].text.length <= spelling.opener.last.length;
+  }
+
+  bool _hasOpenerBefore(_Spelling spelling, List<_Word> found, int place) {
+    final int start = place - spelling.opener.length;
+    if (start < 0) return false;
+
+    for (int index = 0; index < spelling.opener.length; index++) {
+      final String wanted = spelling.opener[index];
+      final String word = found[start + index].text;
+      final bool fits = wanted == 'hey'
+          ? _heyAsHeard.contains(word)
+          : word == wanted;
+      if (!fits) return false;
+    }
+
+    return true;
+  }
+
+  String _textAfter(String text, List<_Word> found, int place) {
+    if (place + 1 >= found.length) return '';
+
+    return text.substring(found[place + 1].start).trim();
+  }
+
+  List<_Word> _wordsOf(String text) {
+    return <_Word>[
+      for (final RegExpMatch match in _word.allMatches(text))
+        (text: _lowerCase(match[0]!), start: match.start),
+    ];
+  }
+
+  String _lowerCase(String word) {
+    if (!_isTurkish) return word.toLowerCase();
+
+    return word.replaceAll('İ', 'i').replaceAll('I', 'ı').toLowerCase();
+  }
+}
+
+/// A word as compared, and where it starts in the text it came from.
+typedef _Word = ({String text, int start});
+
+/// One way to say a phrase, as the words compared.
+@immutable
+class _Spelling {
+  const _Spelling({
+    required this.phrase,
+    required this.opener,
+    required this.name,
+  });
+
+  final String phrase;
+  final List<String> opener;
+  final String name;
+}
