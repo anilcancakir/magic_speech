@@ -107,6 +107,6 @@ Platform traps are also commented where they bite (`Microphone.swift`, `Listen.s
 
 ## CI
 
-- `ci.yml`: analyze, format and tests; `Build android` and `Build ios` build a `flutter create` app with `example/lib/main.dart` against the package by path, the iOS job after the Swift programs and through both `Package.swift` and the podspec
+- `ci.yml`: analyze, format and tests; `Build android`, `Build ios` and `Build macos` build a `flutter create` app with `example/lib/main.dart` against the package by path, the Apple jobs through both `Package.swift` and the podspec, iOS after the Swift programs
 - `changelog.yml`: a PR that changes `lib/`, `android/`, `darwin/` or `install.yaml` must change `CHANGELOG.md` (Dependabot, `release:` and `skip-changelog` are exempt)
 - `docs-link-check.yml`: `tool/check-docs.py` and lychee. `publish.yml`: version stamps, checks, pana 160/160, OIDC publish, GitHub Release, registry sync

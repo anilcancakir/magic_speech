@@ -58,6 +58,9 @@ jobs:
           - platform: ios
             os: macos-latest
             build: flutter build ios --debug --no-codesign
+          - platform: macos
+            os: macos-latest
+            build: flutter build macos --debug
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +103,7 @@ jobs:
       # The build above took the package from Package.swift. Its output goes
       # first, so that nothing it compiled hides a mistake in the podspec.
       - name: Build it through CocoaPods
-        if: matrix.platform == 'ios'
+        if: matrix.platform != 'android'
         working-directory: ${{ runner.temp }}/app
         run: |
           flutter config --no-enable-swift-package-manager
