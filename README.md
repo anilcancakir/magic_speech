@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anilcancakir/magic_speech/master/.github/logo.png" width="120" alt="Magic Speech logo" />
+</p>
+
 <h1 align="center">Magic Speech</h1>
 
 <p align="center">
@@ -27,9 +31,9 @@
 | Install | `flutter pub add magic_speech`, then the two iOS usage strings |
 | Import | `package:magic_speech/magic_speech.dart` |
 | Entry points | `Speech` (facade), `SpeechPermission`, `SpeechFailure`, `FakeSpeech` (what `Speech.fake` returns) |
-| Platforms | Android 12 and later, and iOS. The package builds everywhere else and answers "not supported" there. |
-| Requires | Dart >=3.13, Flutter >=3.47. The `magic` package is not needed. |
-| Dependencies | `dowel` (runs the installer) |
+| Platforms | Android 12 and later, and iOS 13.0 and later. The package builds everywhere else and answers "not supported" there. |
+| Requires | Dart >=3.13, Flutter >=3.47. Works in any Flutter app: there is no provider to register and no Magic boot to wait for. |
+| Dependencies | `magic` (the tvOS check), `dowel` (runs the installer) |
 | License | MIT |
 
 ## Install
@@ -148,12 +152,13 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Handle `unavailable` even after `isSupported` was true, and hide the button then | Android 12 answers for the phone, not for the language: a language that is not installed fails only in `listen`, as `interrupted` when the recogniser does not name the reason. |
 | Keep the button on `interrupted` and offer a retry | The phone can dictate as far as it says; only this listen did not work. |
 | Call `Speech.cancel()` when the screen is disposed | A listen otherwise keeps the microphone open and calls back into the closed screen. |
+| Run one listen at a time | A second `Speech.listen` cancels the first without a callback, its last words included. |
 | Do not wait for a callback after `Speech.cancel()` | None follows; reset the state where you cancel. |
 | Do not fall back to another recogniser where this one refuses | It may send the audio to a server, which is what the refusal prevents. |
 
 ## Dependencies
 
-`dowel`, to run the installer through `dart run magic:dowel`. The microphone and the recogniser are the package's own code over the system frameworks.
+`magic`, for `MagicPlatform.isTvOS`: Flutter reports an Apple TV as iOS, and the package answers "not supported" there. `dowel`, to run the installer through `dart run magic:dowel`. The microphone and the recogniser are the package's own code over the system frameworks.
 
 ## Links
 
