@@ -57,7 +57,7 @@ Nothing happens on its own: the fake has no timers, so `listenFor` and `pauseFor
 | Argument | Default | Answers |
 |:---------|:--------|:--------|
 | `supported` | `true` | `Speech.isSupported`. While it is `false`, a listen fails with `unavailable`. |
-| `permission` | `SpeechPermission.granted` | `Speech.prepare`. While it is `denied` or `unavailable`, a listen fails accordingly. |
+| `permission` | `SpeechPermission.granted` | `Speech.prepare`. While it is `denied`, `unavailable` or `interrupted`, a listen fails accordingly. |
 | `granted` | Follows `permission` | `Speech.hasPermission` before the first `prepare` or `listen`. |
 
 Pass `granted: false` for a person who has not been asked yet:

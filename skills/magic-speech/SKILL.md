@@ -25,7 +25,7 @@ Requires Dart >=3.13 and Flutter >=3.47. Import only the barrel, `package:magic_
 ## Rules
 
 1. Show the microphone button only while `Speech.isSupported(localeId)` is true. It asks for no permission. It is false below Android 12, on the web and on every platform but Android and iOS.
-2. Handle `SpeechFailure.unavailable` even after rule 1. iOS and Android 13 and later answer per language, but Android 12 answers for the phone as a whole, so a language that is not installed fails only in the listen. Hide the button then.
+2. Tell the two failures of the phone apart. `SpeechFailure.unavailable` means that this phone cannot do it, so hide the button. `SpeechFailure.interrupted` means that this one listen could not start or broke off (a busy recogniser or microphone, a cancelled prompt, the app left before it opened), so keep the button and offer a retry. Handle `unavailable` even after rule 1: iOS and Android 13 and later answer per language, but Android 12 answers for the phone as a whole, so a language that is not installed fails only in the listen. A recogniser that does not name the reason makes that `interrupted` on every try; when a retry fails the same way, say that the language may be missing on the phone.
 3. `Speech.listen` calls `Speech.prepare` itself. Call `prepare` on your own only to explain the prompt first, and use `Speech.hasPermission`, which asks nothing, to know whether one is coming.
 4. After `permissionDenied`, point to the system settings. iOS never asks again, and Android stops after a second refusal.
 5. Replace the text on each `onWords`; it carries everything heard so far. Keep what was typed before the listen and write the words after it.
@@ -36,7 +36,7 @@ Requires Dart >=3.13 and Flutter >=3.47. Import only the barrel, `package:magic_
 10. Leaving the app ends a listen with the words so far. Do not restart it on your own when the person comes back.
 11. Do not fall back to another recogniser where this one refuses. It may send the audio to a server.
 12. Play no sound of the app during a listen on iOS. The listen takes the audio session, so the sound stops and does not resume by itself; start it again in `onDone` or `onFailure`.
-13. Read `SpeechPermission.unavailable` as "nothing to ask the person for": no recogniser, an iOS restriction, or a prompt Android cancelled. Do not send the person to the app's settings for it.
+13. Read `SpeechPermission.unavailable` as "nothing to ask the person for" (no recogniser, or an iOS restriction) and `SpeechPermission.interrupted` as "ask again on the next tap" (Android cancelled the prompt or could not show it). Do not send the person to the app's settings for either.
 14. State the privacy promise as it is: on iOS the system keeps the audio on the phone, on Android the on-device recogniser that comes with the phone does. The package logs no words.
 
 `listenFor` (default 60 seconds) is the longest the microphone stays open, and `pauseFor` (default 4 seconds) the silence that closes it, the silence before the first word included. The phone may close it sooner.
@@ -80,6 +80,6 @@ Future<bool> readyToDictate(Future<void> Function() explain) async {
 
 Call `final speech = Speech.fake();` and put the phone back with `Speech.unfake()` in `tearDown`: the fake is a static that `Magic.flush()` does not clear. `Speech.fake(supported: false)` is a phone that cannot dictate, `Speech.fake(granted: false)` a person who was not asked yet, `Speech.fake(permission: SpeechPermission.denied)` a refusal.
 
-Play a listen with `speech.hear('hello')`, `speech.hear('hello there', isFinal: true)` (which also runs `onDone`), `speech.finish()` or `speech.fail(SpeechFailure.nothingHeard)`. Each throws a `StateError` when no listen is running. The fake has no timers: after `Speech.stop()` play the last words or call `finish`.
+Play a listen with `speech.hear('hello')`, `speech.hear('hello there', isFinal: true)` (which also runs `onDone`), `speech.finish()` or `speech.fail(SpeechFailure.interrupted)`. `finish` closes the microphone as the phone does: the last words become the final ones, then `onDone`; without words it is `nothingHeard`, or `onDone` after a `Speech.stop`. Each throws a `StateError` when no listen is running. The fake has no timers: after `Speech.stop()` play the last words or call `finish`.
 
 Assert with `assertPrepared()`, `assertListened('en_US')`, `assertNothingListened()`, `assertStopped()` and `assertCancelled()`, or read `prepareCount`, `listenedLocales`, `stopCount`, `cancelCount` and `isListening`.

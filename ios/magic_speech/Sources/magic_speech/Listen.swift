@@ -143,7 +143,7 @@ final class Listen {
     guard let error = error as NSError? else { return }
 
     let heardNothing = error.domain == "kAFAssistantErrorDomain" && error.code == 1110
-    onEnd?(heardNothing ? nil : "unavailable")
+    onEnd?(heardNothing ? nil : "interrupted")
   }
 
   private func add(_ result: SFSpeechRecognitionResult) {

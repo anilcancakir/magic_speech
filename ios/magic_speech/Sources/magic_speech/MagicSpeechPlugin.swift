@@ -87,7 +87,7 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     close()
 
     guard let listen = Listen(id: id, localeId: localeId) else {
-      result(refusal("The phone does not recognise this language on the device."))
+      result(refusal("unavailable", "The phone does not recognise this language on the device."))
       return
     }
 
@@ -102,7 +102,7 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     do {
       try listen.start(for: .milliseconds(milliseconds))
     } catch {
-      result(refusal(error.localizedDescription))
+      result(refusal("interrupted", error.localizedDescription))
       return
     }
 
@@ -110,8 +110,8 @@ public final class MagicSpeechPlugin: NSObject, FlutterPlugin {
     result(nil)
   }
 
-  private func refusal(_ message: String) -> FlutterError {
-    FlutterError(code: "unavailable", message: message, details: nil)
+  private func refusal(_ code: String, _ message: String) -> FlutterError {
+    FlutterError(code: code, message: message, details: nil)
   }
 
   /// Passes on what the listen `id` says, unless it is no longer the current one.

@@ -50,10 +50,8 @@ class DeviceRecogniser implements SpeechRecogniser {
 
   @override
   Future<bool> isSupported(String localeId) async {
-    if (!_isPhone) return false;
-
     try {
-      return await _call<bool>('isSupported', localeId) ?? false;
+      return await _recognises(localeId);
     } on PlatformException {
       // Nothing vouches for the device then.
       return false;
@@ -61,6 +59,11 @@ class DeviceRecogniser implements SpeechRecogniser {
       return false;
     }
   }
+
+  /// What the phone says about [localeId], with an error left to the caller: a
+  /// listen that got no answer is not on a phone that cannot do it.
+  Future<bool> _recognises(String localeId) async =>
+      _isPhone && (await _call<bool>('isSupported', localeId) ?? false);
 
   @override
   Future<bool> hasPermission() async =>
@@ -123,7 +126,7 @@ class DeviceRecogniser implements SpeechRecogniser {
       if (!_isCurrent(listen)) return null;
 
       // 2. Nothing is asked or recorded unless the device itself can do it.
-      if (!await isSupported(localeId)) return SpeechFailure.unavailable;
+      if (!await _recognises(localeId)) return SpeechFailure.unavailable;
       if (!_isCurrent(listen)) return null;
 
       switch (await prepare()) {
@@ -133,12 +136,14 @@ class DeviceRecogniser implements SpeechRecogniser {
           return SpeechFailure.permissionDenied;
         case SpeechPermission.unavailable:
           return SpeechFailure.unavailable;
+        case SpeechPermission.interrupted:
+          return SpeechFailure.interrupted;
       }
       if (!_isCurrent(listen)) return null;
 
       // 3. No microphone opens, or stays open, behind another app.
       if (_isAway(WidgetsBinding.instance.lifecycleState)) {
-        return SpeechFailure.unavailable;
+        return SpeechFailure.interrupted;
       }
       listen.lifecycle = AppLifecycleListener(
         onStateChange: (AppLifecycleState state) {
@@ -159,8 +164,11 @@ class DeviceRecogniser implements SpeechRecogniser {
       });
 
       return null;
-    } on PlatformException {
-      return SpeechFailure.unavailable;
+    } on PlatformException catch (error) {
+      // Only a phone that names the locale as the reason is beyond a retry.
+      return error.code == SpeechFailure.unavailable.name
+          ? SpeechFailure.unavailable
+          : SpeechFailure.interrupted;
     } on MissingPluginException {
       return SpeechFailure.unavailable;
     }
@@ -269,7 +277,7 @@ class DeviceRecogniser implements SpeechRecogniser {
       if (!_isCurrent(listen)) return;
 
       final Future<void> closed = _closeMicrophone(listen);
-      _end(listen, SpeechFailure.unavailable);
+      _end(listen, SpeechFailure.interrupted);
       await closed;
     }
   }

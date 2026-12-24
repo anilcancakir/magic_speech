@@ -60,7 +60,7 @@ Future<void> dictate(TextEditingController field) async {
 | Android 11 and older | `false` |
 | Web, macOS, Windows, Linux | `false` |
 
-Android has the languages as separate downloads. On Android 12, and where the recogniser does not list its languages, a phone that has the recogniser but not the language answers `true` here, and the listen then fails with `SpeechFailure.unavailable`.
+Android has the languages as separate downloads. On Android 12, and where the recogniser does not list its languages, a phone that has the recogniser but not the language answers `true` here, and only the listen finds out. It fails with `SpeechFailure.unavailable`, so hide the button then; `isSupported` keeps answering `true`. A recogniser that does not name the language as the reason makes it `SpeechFailure.interrupted` instead, on every try: when a retry fails the same way, say that the language may be missing on the phone.
 
 <a name="permission"></a>
 ## Permission
@@ -71,7 +71,8 @@ Android has the languages as separate downloads. On Android 12, and where the re
 |:-------------------|:--------|
 | `granted` | The phone is ready to listen. |
 | `denied` | The microphone or speech recognition is refused. The person can change it in the system settings. |
-| `unavailable` | There was nothing to allow or refuse: no recogniser, an iOS restriction (Screen Time, a managed device) on speech recognition, a prompt Android cancelled before it was answered, or a platform other than Android and iOS. |
+| `unavailable` | There is nothing to allow or refuse: no recogniser, an iOS restriction (Screen Time, a managed device) on speech recognition, or a platform other than Android and iOS. |
+| `interrupted` | Android closed the prompt before it was answered, or had no screen of the app to show it on. Asking again may work. |
 
 `listen` calls `prepare` itself. Call it on your own when you want to explain the prompt first: `hasPermission` tells whether one is about to come.
 
@@ -112,11 +113,14 @@ Every listen ends exactly once, in one of these ways:
 | `stop` was called and nothing had been heard | `onDone` |
 | The microphone closed by itself and nothing had been heard | `onFailure(SpeechFailure.nothingHeard)` |
 | The microphone or speech recognition is refused | `onFailure(SpeechFailure.permissionDenied)` |
-| The device cannot recognise the locale, or its recogniser could not run or broke off | `onFailure(SpeechFailure.unavailable)` |
+| This phone cannot recognise the locale on the device, or a restriction rules speech recognition out | `onFailure(SpeechFailure.unavailable)` |
+| The listen could not start this time or broke off: a busy recogniser or microphone, an audio error, a prompt Android cancelled, the app left before the microphone opened | `onFailure(SpeechFailure.interrupted)` |
 | `cancel` was called | None |
 | Another `listen` was called | None for the first one; the second starts |
 
 What the phone reports late about an ended listen is dropped, so it never reaches the next one. A second `listen` right after `stop` drops the last words of the first; wait for its `onDone` to keep them.
+
+Hide the microphone button when `isSupported` is false or a listen fails with `unavailable`: a retry cannot help there. On `interrupted` keep the button and offer a retry. It is also the answer when the phone does not say what went wrong.
 
 <a name="a-dictation-field"></a>
 ## A Dictation Field
@@ -218,6 +222,7 @@ This package logs no words, no audio and no locale.
 |:--------|:----|
 | Appending `words` to the field on every `onWords` | It is everything heard so far. Write it after the text that was there before the listen. |
 | Reading `isSupported` as "this language works" on Android 12 | It speaks for the phone there. Handle `SpeechFailure.unavailable` as well, and hide the button then. |
+| Hiding the button on every failure | Only `unavailable` means that this phone cannot do it. After `interrupted` the next try may work, so offer it. |
 | Waiting for `onDone` after `cancel` | Nothing follows a cancel. Reset the state where you call it. |
 | Playing a sound of the app during a listen on iOS | The listen takes the audio session: the sound is stopped and does not resume by itself. Start it again in `onDone` or `onFailure`. Other apps' audio pauses and is told when it may resume. |
 | Leaving a screen without `cancel` | The microphone stays open until the listen ends, and its callbacks reach a disposed `State`. |

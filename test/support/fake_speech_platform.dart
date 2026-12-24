@@ -27,6 +27,10 @@ class FakeSpeechPlatform {
   /// The method that fails with a platform error, null for none.
   String? broken;
 
+  /// The code of that error. Android's channel sends `error` for whatever the
+  /// Kotlin code threw.
+  String errorCode = 'error';
+
   /// Holds the answer to a method until its completer completes.
   final Map<String, Completer<void>> gates = <String, Completer<void>>{};
 
@@ -44,7 +48,7 @@ class FakeSpeechPlatform {
   Future<Object?> _answer(MethodCall call) async {
     call.method == 'reset' ? resets++ : calls.add(call);
     await gates[call.method]?.future;
-    if (call.method == broken) throw PlatformException(code: 'error');
+    if (call.method == broken) throw PlatformException(code: errorCode);
 
     return switch (call.method) {
       'isSupported' => supported,

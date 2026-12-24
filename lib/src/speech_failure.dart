@@ -8,7 +8,17 @@ enum SpeechFailure {
   /// only the person can change it, in the system settings.
   permissionDenied,
 
-  /// The phone cannot recognise the locale on the device, or its recogniser
-  /// could not run or broke off.
+  /// This phone cannot recognise the locale on the device, or a restriction on
+  /// it (Screen Time, a managed device) rules speech recognition out. Trying
+  /// again does not help: hide the button, as while `Speech.isSupported` is
+  /// false.
   unavailable,
+
+  /// The listen could not start this time, or broke off: the recogniser or the
+  /// microphone was busy or reported an error, Android cancelled the permission
+  /// prompt, or the person left the app before the microphone opened. Keep the
+  /// button and offer a retry.
+  ///
+  /// It is also the answer when the phone does not say what went wrong.
+  interrupted,
 }

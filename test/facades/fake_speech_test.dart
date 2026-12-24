@@ -54,6 +54,21 @@ void main() {
     expect(heard, <String>['first permissionDenied']);
   });
 
+  for (final (SpeechPermission permission, SpeechFailure failure)
+      in <(SpeechPermission, SpeechFailure)>[
+        (SpeechPermission.unavailable, SpeechFailure.unavailable),
+        (SpeechPermission.interrupted, SpeechFailure.interrupted),
+      ]) {
+    test('a listen fails with ${failure.name} when prepare does', () async {
+      final FakeSpeech fake = Speech.fake(permission: permission);
+
+      await listen();
+
+      expect(heard, <String>['first ${failure.name}']);
+      expect(fake.isListening, isFalse);
+    });
+  }
+
   test('hear plays words, and the final ones end the listen', () async {
     final FakeSpeech fake = Speech.fake();
     await listen();

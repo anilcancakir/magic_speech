@@ -87,6 +87,8 @@ class FakeSpeech implements SpeechRecogniser {
         onFailure(SpeechFailure.permissionDenied);
       case SpeechPermission.unavailable:
         onFailure(SpeechFailure.unavailable);
+      case SpeechPermission.interrupted:
+        onFailure(SpeechFailure.interrupted);
     }
   }
 

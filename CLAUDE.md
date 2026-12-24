@@ -51,12 +51,14 @@ One `MethodChannel`, `magic_speech`. The native halves only open and close a mic
 | Dart to native | `reset` | none | null; the first call of a Dart side, closes a listen left open by one before a hot restart |
 | Dart to native | `isSupported` | `localeId` | `bool` |
 | Dart to native | `hasPermission`, `prepare` | none | `bool`; the name of a `SpeechPermission` |
-| Dart to native | `listen` | `{id, localeId, listenFor, pauseFor}` (milliseconds; `id` needs 64 bits) | null once the microphone is open, a platform error when it is not. The native half closes the microphone after `listenFor` by itself |
+| Dart to native | `listen` | `{id, localeId, listenFor, pauseFor}` (milliseconds; `id` needs 64 bits) | null once the microphone is open, a platform error when it is not: code `unavailable` when the phone does not recognise the locale on the device, any other code is `interrupted`. The native half closes the microphone after `listenFor` by itself |
 | Dart to native | `stop`, `cancel` | `id` | null, also for an id that is not the current one |
 | Native to Dart | `words` | `{id, words, isFinal}` | none; final words are the last report of the id |
 | Native to Dart | `end` | `{id, failure}` | none; `failure` is null for a microphone that closed (silence, no match, a call), else the name of a `SpeechFailure` |
 
 A native half reports nothing about an id that is not the current one, closes the microphone before it reports the end, and never logs.
+
+An app hides its button on `unavailable` and offers a retry on `interrupted`, so a native half answers `unavailable` only when it knows that a retry cannot help.
 
 ## Post-Change Checklist
 
@@ -107,7 +109,7 @@ The first publish (1.0.0) is a manual `flutter pub publish`, since tag-triggered
 ## CI
 
 - `ci.yml`: push/PR → `flutter pub get` → `flutter analyze --no-fatal-infos` → `dart format --set-exit-if-changed` → `flutter test --coverage` → codecov upload
-- `ci.yml`, `Build android` and `Build ios`: an app made by `flutter create` that depends on the package by path, built in debug; the iOS job runs the transcript test first
+- `ci.yml`, `Build android` and `Build ios`: an app made by `flutter create` that depends on the package by path, built in debug; the iOS job runs the transcript test first, and builds through `Package.swift` and then through the podspec
 - `changelog.yml`: a PR that changes `lib/`, `android/`, `ios/` or `install.yaml` must also change `CHANGELOG.md`; Dependabot, `release:` PRs and the `skip-changelog` label are exempt
 - `docs-link-check.yml`: every PR runs `python3 tool/check-docs.py` and an offline lychee pass; Mondays an external-link pass
 - `publish.yml`: tag on master → version stamps (tag, pubspec, podspec, build.gradle.kts, skill) → analyze, format, test, dry-run, pana 160/160, changelog section → OIDC publish → GitHub Release → registry sync

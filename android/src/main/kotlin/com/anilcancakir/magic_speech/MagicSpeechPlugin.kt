@@ -165,7 +165,7 @@ class MagicSpeechPlugin :
         when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !hasRecognizer() -> result.success("unavailable")
             hasPermission() -> result.success("granted")
-            host == null -> result.success("unavailable")
+            host == null -> result.success("interrupted")
             else -> {
                 asking = result
                 host.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERMISSION_REQUEST)
@@ -183,7 +183,7 @@ class MagicSpeechPlugin :
         // No answer at all is a prompt that was cancelled, not a refusal.
         answer(
             when {
-                grantResults.isEmpty() -> "unavailable"
+                grantResults.isEmpty() -> "interrupted"
                 hasPermission() -> "granted"
                 else -> "denied"
             },
@@ -211,6 +211,6 @@ class MagicSpeechPlugin :
 
     override fun onDetachedFromActivity() {
         onDetachedFromActivityForConfigChanges()
-        answer("unavailable")
+        answer("interrupted")
     }
 }

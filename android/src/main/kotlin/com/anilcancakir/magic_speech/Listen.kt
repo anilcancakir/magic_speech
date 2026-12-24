@@ -81,7 +81,10 @@ internal class Listen(
             when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> null
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "permissionDenied"
-                else -> "unavailable"
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                -> "unavailable"
+                else -> "interrupted"
             },
         )
 

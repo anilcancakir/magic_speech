@@ -270,26 +270,48 @@ void main() {
       expect(phone.listens, isEmpty);
     });
 
-    testListen('fails with unavailable when nothing can be asked', (_) async {
-      phone.permission = 'unavailable';
+    for (final String reason in <String>['unavailable', 'interrupted']) {
+      testListen('fails with $reason when prepare answers it', (_) async {
+        phone.permission = reason;
 
-      await listen();
+        await listen();
 
-      expect(heard, <String>['first unavailable']);
-      expect(phone.listens, isEmpty);
-    });
+        expect(heard, <String>['first $reason']);
+        expect(phone.listens, isEmpty);
+      });
+    }
 
     for (final String method in <String>['isSupported', 'prepare', 'listen']) {
-      testListen('turns a platform error in $method into unavailable', (
+      testListen('turns a platform error in $method into interrupted', (
         _,
       ) async {
         phone.broken = method;
 
         await listen();
 
-        expect(heard, <String>['first unavailable']);
+        expect(heard, <String>['first interrupted']);
       });
     }
+
+    testListen('fails with unavailable when the phone names the locale', (
+      _,
+    ) async {
+      phone
+        ..broken = 'listen'
+        ..errorCode = 'unavailable';
+
+      await listen();
+
+      expect(heard, <String>['first unavailable']);
+    });
+
+    test('fails with unavailable without a native half', () async {
+      phone.remove();
+
+      await listen();
+
+      expect(heard, <String>['first unavailable']);
+    });
 
     testListen('delivers the words, then ends once', (_) async {
       await listen();
@@ -342,6 +364,7 @@ void main() {
     for (final SpeechFailure failure in <SpeechFailure>[
       SpeechFailure.permissionDenied,
       SpeechFailure.unavailable,
+      SpeechFailure.interrupted,
     ]) {
       testListen('ends with ${failure.name}, once', (_) async {
         await listen();
@@ -362,7 +385,7 @@ void main() {
 
       await phone.words('late', id: old);
       await phone.words('late', id: old, isFinal: true);
-      await phone.end(id: old, failure: 'unavailable');
+      await phone.end(id: old, failure: 'interrupted');
       expect(heard, isEmpty);
 
       await phone.words('two', isFinal: true);
@@ -525,7 +548,7 @@ void main() {
       await listen();
 
       expect(phone.listens, isEmpty);
-      expect(heard, <String>['first unavailable']);
+      expect(heard, <String>['first interrupted']);
     });
   });
 
@@ -578,7 +601,7 @@ void main() {
       await listen();
       await phone.words('hello');
       await recogniser.stop();
-      await phone.end(failure: 'unavailable');
+      await phone.end(failure: 'interrupted');
 
       expect(heard.sublist(1), <String>['first hello (final)', 'first done']);
     });
@@ -596,7 +619,7 @@ void main() {
       expect(heard, <String>['first done']);
     });
 
-    testListen('that fails on the platform ends the listen as unavailable', (
+    testListen('that fails on the platform ends the listen as interrupted', (
       _,
     ) async {
       phone.broken = 'stop';
@@ -604,7 +627,7 @@ void main() {
       await recogniser.stop();
 
       expect(phone.calls.last.method, 'cancel');
-      expect(heard, <String>['first unavailable']);
+      expect(heard, <String>['first interrupted']);
     });
 
     for (final String method in <String>['isSupported', 'prepare']) {
@@ -659,7 +682,7 @@ void main() {
       await phone.words('hello');
       await recogniser.cancel();
       await phone.words('hello there', isFinal: true);
-      await phone.end(failure: 'unavailable');
+      await phone.end(failure: 'interrupted');
 
       expect(phone.calls.last.method, 'cancel');
       expect(phone.calls.last.arguments, phone.lastId);
@@ -764,7 +787,7 @@ void main() {
       phone.broken = null;
 
       expect(phone.listens, hasLength(1));
-      expect(heard, <String>['second unavailable']);
+      expect(heard, <String>['second interrupted']);
     });
   });
 }

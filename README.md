@@ -63,7 +63,7 @@ Future<bool> canDictate() => Speech.isSupported('en_US');
 |--------|---------|---------|
 | `Speech.isSupported(localeId)` | `Future<bool>` | Whether the device itself recognises the language. Asks for no permission. iOS answers for the language, Android 13 and later for the language and region; Android 12 answers for the phone as a whole. |
 | `Speech.hasPermission()` | `Future<bool>` | Whether the permission is there already. Asks nothing. |
-| `Speech.prepare()` | `Future<SpeechPermission>` | `granted`, `denied` or `unavailable`. Asks the first time. |
+| `Speech.prepare()` | `Future<SpeechPermission>` | `granted`, `denied`, `unavailable` or `interrupted`. Asks the first time. |
 
 ## Listen
 
@@ -93,7 +93,8 @@ Future<void> dictate(TextEditingController field) {
 |-----------------|------|
 | `nothingHeard` | The microphone closed by itself and the phone had recognised no words. |
 | `permissionDenied` | The microphone or speech recognition is refused. The person can change it in the system settings. |
-| `unavailable` | The device cannot recognise the locale, or its recogniser could not run or broke off. |
+| `unavailable` | This phone cannot recognise the locale on the device, or a restriction rules speech recognition out. A retry does not help: hide the button. |
+| `interrupted` | The listen could not start this time or broke off: a busy recogniser or microphone, a cancelled prompt, the app left before it opened. Offer a retry. |
 
 ## Privacy
 
@@ -144,7 +145,8 @@ Rules for an agent writing code against this package. Each one is a mistake that
 | Add both iOS usage strings before the first run | iOS ends an app that asks for the microphone or for speech recognition without them. |
 | Replace the text on each `onWords`, do not append it | It carries everything heard so far, not only the new words. |
 | Do not play a sound of the app during a listen on iOS | The listen takes the audio session: the sound stops and does not resume by itself. |
-| Handle `unavailable` even after `isSupported` was true | Android 12 answers for the phone, not for the language: a language that is not installed fails only in `listen`. |
+| Handle `unavailable` even after `isSupported` was true, and hide the button then | Android 12 answers for the phone, not for the language: a language that is not installed fails only in `listen`, as `interrupted` when the recogniser does not name the reason. |
+| Keep the button on `interrupted` and offer a retry | The phone can dictate as far as it says; only this listen did not work. |
 | Call `Speech.cancel()` when the screen is disposed | A listen otherwise keeps the microphone open and calls back into the closed screen. |
 | Do not wait for a callback after `Speech.cancel()` | None follows; reset the state where you cancel. |
 | Do not fall back to another recogniser where this one refuses | It may send the audio to a server, which is what the refusal prevents. |
