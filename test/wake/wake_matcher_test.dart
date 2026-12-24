@@ -332,6 +332,23 @@ void main() {
     );
   });
 
+  // An iPhone 11 answered "Hey Kalem" with the command "kalem".
+  test('takes the name alone as no command', () {
+    final WakeMatcher matcher = _kalem();
+    expect(matcher.hear('Hey Kalem kalem', closes: false).command, '');
+    expect(matcher.hear('Hey Kalem kalem', closes: true).command, '');
+    expect(matcher.hear('Kalem', closes: true).command, '');
+    expect(matcher.hear('ne haber', closes: true).command, 'ne haber');
+
+    // More than the name is a command.
+    for (final String command in <String>['kalem al', 'kalemi', 'defter']) {
+      expect(
+        _kalem().hear('Hey Kalem $command', closes: true).command,
+        command,
+      );
+    }
+  });
+
   test('keeps the name in a command that does not start with the phrase', () {
     for (final String command in <String>[
       'bir kalem al',

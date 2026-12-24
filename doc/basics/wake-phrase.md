@@ -104,7 +104,7 @@ So show a light on `onWake`, and act only on `onCommand`. A call is recognised b
 
 The recogniser may also take the phrase out of its partial texts and write it again in the closing one. Such a call is dismissed, then wakes once more and hands over what was said up to the next short pause, whatever `silence` and `commandFor` say.
 
-The phrase said once more after the phrase alone is not part of the command: "Hey Nova", a pause, "Hey Nova, lights off" brings "lights off". A phrase of one word stays, since it may be the first word of the command.
+The phrase said once more after the phrase alone is not part of the command: "Hey Nova", a pause, "Hey Nova, lights off" brings "lights off". The name alone is no command either, because a recogniser may write it twice: "Hey Nova Nova" waits on for the command. A phrase of one word stays, since it may be the first word of the command.
 
 A call that is cut off by `pause`, by a `listen`, by leaving the app or by a microphone that closed gets neither `onCommand` nor `onDismiss`. Follow `state`, which leaves `woken` in every case.
 

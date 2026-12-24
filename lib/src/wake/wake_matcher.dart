@@ -143,7 +143,10 @@ class WakeMatcher {
           : WakeStanding(stage: WakeStage.waiting, heard: text);
     }
 
-    final String command = _textAfter(text, found, at.place);
+    final String command = _withoutName(
+      _textAfter(text, found, at.place),
+      phrase: at.spelling.phrase,
+    );
     if (closes) {
       _confirmed = at.spelling.phrase;
       _command = command;
@@ -187,7 +190,10 @@ class WakeMatcher {
     // A recogniser may close the same phrase twice.
     final bool isRepeat = closes && text == _closedText;
     final String words = _command.isEmpty
-        ? _withoutPhrase(text, closes: closes)
+        ? _withoutName(
+            _withoutPhrase(text, closes: closes),
+            phrase: _confirmed!,
+          )
         : text.trim();
     final String command = <String>[
       _command,
@@ -217,6 +223,22 @@ class WakeMatcher {
     }
 
     return _textAfter(text, found, at.place);
+  }
+
+  /// [command], or nothing when it is only the name of [phrase]: a recogniser
+  /// may write the name twice. A name without an opener stays, as above.
+  String _withoutName(String command, {required String phrase}) {
+    final List<_Word> words = _wordsOf(command);
+    final bool isName =
+        words.length == 1 &&
+        _spellings.any(
+          (_Spelling spelling) =>
+              spelling.phrase == phrase &&
+              spelling.opener.isNotEmpty &&
+              spelling.name == words.single.text,
+        );
+
+    return isName ? '' : command;
   }
 
   List<_Word> _found(String text) => <_Word>[

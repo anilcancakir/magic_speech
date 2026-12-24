@@ -251,6 +251,16 @@ void main() {
       expect(phone.methods, isNot(contains('wakeFinish')));
     });
 
+    testWake('waits for the command when the name is written twice', (_) async {
+      await wake();
+      await phone.phrase('Hey Kalem');
+      await phone.phrase('Hey Kalem kalem', isFinal: true);
+      expect(heard, <String>['wake Hey Kalem (Hey Kalem)']);
+
+      await phone.phrase('ne haber', round: 2, isFinal: true);
+      expect(heard.last, 'command Hey Kalem: ne haber');
+    });
+
     // Noise may keep the round open. Its text would otherwise wake once more.
     testWake('without a command in an open round does not wake twice', (
       WidgetTester tester,
