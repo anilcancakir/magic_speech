@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'magic_speech'
-  s.version          = '1.0.0'
+  s.version          = '1.1.0'
   s.summary          = 'On-device speech to text for Flutter: the iOS and macOS recogniser, held to the device.'
   s.description      = <<-DESC
 Opens the microphone with SFSpeechRecognizer only for a locale the system recognises on the device itself.

@@ -61,7 +61,7 @@ body:
     id: version
     attributes:
       label: magic_speech Version
-      placeholder: "1.0.0"
+      placeholder: "1.1.0"
     validations:
       required: true
 

@@ -2,7 +2,7 @@
 
 On-device speech to text for Flutter on Android, iOS and macOS: push to talk (`Speech.listen`) and a wake phrase (`Speech.wake`) over the package's own native recognisers, with `FakeSpeech` for tests. It depends on `magic` for `MagicPlatform.isTvOS` only (no provider, no Magic boot) and on no other speech package.
 
-**Version:** 1.0.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: the audio never leaves the device, and where that cannot be guaranteed the answer is "not supported".
+**Version:** 1.1.0 · **Dart:** >=3.13.0 · **Flutter:** >=3.47.0 · The invariant every change keeps: the audio never leaves the device, and where that cannot be guaranteed the answer is "not supported".
 
 ## Commands
 

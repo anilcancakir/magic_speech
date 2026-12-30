@@ -1,7 +1,7 @@
 ---
 name: magic-speech
 description: "Dictate into a text field and wait for a wake phrase with on-device speech to text on Android, iOS and macOS through the Speech facade, and fake it in tests."
-version: 1.0.0
+version: 1.1.0
 when_to_use: "Use when code imports package:magic_speech, touches Speech or FakeSpeech, or an app needs dictation, a microphone button, push to talk or a wake phrase."
 ---
 
